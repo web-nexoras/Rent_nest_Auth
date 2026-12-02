@@ -3,6 +3,7 @@ const router = express.Router();
 
 const {
   getAdminBookings,
+  getAdminBookingStats,
   getAdminBookingById,
   approveBooking,
   rejectBooking,
@@ -24,8 +25,9 @@ const { adminOnly } = require("../../middlewares/adminOnly");
 
 const requireAdmin = [authMiddleware, checkActive, adminOnly];
 
-// Bookings management
+// Bookings management (keep /stats before /:id)
 router.get("/admin/bookings", ...requireAdmin, getAdminBookings);
+router.get("/admin/bookings/stats", ...requireAdmin, getAdminBookingStats);
 router.post("/admin/bookings", ...requireAdmin, createAdminBooking);
 router.get("/admin/bookings/:id", ...requireAdmin, getAdminBookingById);
 router.get("/admin/bookings/:id/invoice", ...requireAdmin, getAdminBookingInvoice);

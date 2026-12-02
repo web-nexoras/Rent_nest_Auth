@@ -1,3 +1,4 @@
+const { bookingSwaggerTags, bookingSwaggerPaths } = require("./bookingSwaggerPaths");
 const baseUrl = process.env.BASE_URL || "/api/v1";
 
 const swaggerSpec = {
@@ -58,6 +59,7 @@ const swaggerSpec = {
       description:
         "Building Announcements & Resident Comments (Frontend: NoticesPage, NoticeDetailPage)",
     },
+      ...bookingSwaggerTags,
   ],
   components: {
     securitySchemes: {
@@ -1047,6 +1049,7 @@ const swaggerSpec = {
         responses: { 201: { description: "Comment added" } },
       },
     },
+    ...bookingSwaggerPaths,
   },
 };
 

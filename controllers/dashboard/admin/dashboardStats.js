@@ -4,8 +4,9 @@ const unitSchema = require("../../../models/unitSchema");
 const paymentSchema = require("../../../models/paymentSchema");
 const maintenanceSchema = require("../../../models/maintenanceSchema");
 const { getCurrentMonth } = require("../../../helpers/month");
+const { getBookingAnalytics } = require("../../../helpers/booking/bookingStats");
 
-// Aggregate building occupancy, monthly revenue, and 10th-of-month overdue metrics
+// Aggregate building occupancy, monthly revenue, 10th-of-month overdue metrics, and booking stats
 const getAdminDashboardStats = asyncHandler(async (req, res) => {
   const currentMonth = getCurrentMonth();
   const now = new Date();
@@ -23,6 +24,7 @@ const getAdminDashboardStats = asyncHandler(async (req, res) => {
     pendingPaymentCount,
     paidTenantIds,
     revenueRows,
+    bookingStats,
   ] = await Promise.all([
     unitSchema.countDocuments({}),
     unitSchema.find({ status: "occupied" }).select("rentAmount").lean(),
@@ -44,6 +46,7 @@ const getAdminDashboardStats = asyncHandler(async (req, res) => {
       { $sort: { _id: -1 } },
       { $limit: 6 },
     ]),
+    getBookingAnalytics(),
   ]);
 
   const occupiedUnits = occupiedUnitsDocs.length;
@@ -91,6 +94,7 @@ const getAdminDashboardStats = asyncHandler(async (req, res) => {
         }))
         .reverse(),
     },
+    bookingStats,
   });
 });
 
