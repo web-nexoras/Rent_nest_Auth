@@ -74,12 +74,12 @@ app.use(errorHandler);
 const startServer = async () => {
   const connected = await dbConfig();
   if (connected) {
-    // Auto-seed default Property, 4 Categories, and 48 building units (A-101 to L-1204)
+    // Auto-seed default property, 4 categories, and 48 building units (A-101 to L-1204)
     try {
-      const seedResult = await seedDemoData();
-      if (seedResult.createdCount > 0 || seedResult.updatedCount > 0) {
+      const seeded = await seedDemoData();
+      if (seeded.createdCount > 0 || seeded.updatedCount > 0) {
         console.log(
-          `Seeded/upgraded building demo data: ${seedResult.categories.length} categories, ${seedResult.totalUnits} units (created ${seedResult.createdCount}, updated ${seedResult.updatedCount})`,
+          `Seeded property "${seeded.property.name}", ${seeded.categories.length} categories, ${seeded.totalUnits} units (created: ${seeded.createdCount}, upgraded: ${seeded.updatedCount})`,
         );
       }
     } catch (err) {
