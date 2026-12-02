@@ -1,0 +1,143 @@
+const mongoose = require("mongoose");
+
+const statusHistorySchema = new mongoose.Schema(
+  {
+    status: { type: String, required: true },
+    note: { type: String, default: "" },
+    actor: { type: String, default: "system" },
+    at: { type: Date, default: Date.now },
+  },
+  { _id: false },
+);
+
+const bookingSchema = new mongoose.Schema(
+  {
+    property: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Property",
+      required: true,
+      index: true,
+    },
+    code: {
+      type: String,
+      required: true,
+      unique: true,
+      uppercase: true,
+      trim: true,
+    },
+    unit: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Unit",
+      required: true,
+      index: true,
+    },
+    category: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Category",
+      required: true,
+      index: true,
+    },
+    guest: {
+      name: { type: String, required: true, trim: true },
+      email: { type: String, required: true, trim: true, lowercase: true },
+      phone: { type: String, required: true, trim: true },
+      country: { type: String, trim: true, default: "Bangladesh" },
+    },
+    adults: {
+      type: Number,
+      required: true,
+      min: 1,
+    },
+    children: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    checkIn: {
+      type: String,
+      required: true,
+      match: /^\d{4}-\d{2}-\d{2}$/,
+    },
+    checkOut: {
+      type: String,
+      required: true,
+      match: /^\d{4}-\d{2}-\d{2}$/,
+    },
+    nights: {
+      type: Number,
+      required: true,
+      min: 1,
+    },
+    rateType: {
+      type: String,
+      enum: ["nightly", "weekly", "monthly"],
+      required: true,
+    },
+    pricing: {
+      currency: { type: String, default: "BDT" },
+      baseNightlyRate: { type: Number, required: true, min: 0 },
+      nightlyPremium: { type: Number, default: 0, min: 0 },
+      effectiveNightlyRate: { type: Number, required: true, min: 0 },
+      nights: { type: Number, required: true, min: 1 },
+      rateType: { type: String, enum: ["nightly", "weekly", "monthly"], required: true },
+      baseSubtotal: { type: Number, required: true, min: 0 },
+      discountAmount: { type: Number, default: 0, min: 0 },
+      weeklyDiscountPercent: { type: Number, default: 0, min: 0 },
+      subtotal: { type: Number, required: true, min: 0 },
+      cleaningFee: { type: Number, default: 0, min: 0 },
+      serviceChargePercent: { type: Number, default: 0, min: 0 },
+      serviceCharge: { type: Number, default: 0, min: 0 },
+      taxPercent: { type: Number, default: 0, min: 0 },
+      tax: { type: Number, default: 0, min: 0 },
+      total: { type: Number, required: true, min: 0 },
+    },
+    status: {
+      type: String,
+      enum: [
+        "pending",
+        "approved",
+        "confirmed",
+        "checked_in",
+        "completed",
+        "rejected",
+        "cancelled",
+        "expired",
+      ],
+      default: "pending",
+    },
+    paymentStatus: {
+      type: String,
+      enum: ["unpaid", "pending", "paid", "failed", "refund_due", "refunded"],
+      default: "unpaid",
+    },
+    expiresAt: {
+      type: Date,
+      default: null,
+    },
+    approvedAt: { type: Date, default: null },
+    confirmedAt: { type: Date, default: null },
+    checkedInAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null },
+    rejectedAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
+    expiredAt: { type: Date, default: null },
+    rejectReason: { type: String, trim: true, default: "" },
+    cancelReason: { type: String, trim: true, default: "" },
+    adminNotes: { type: String, trim: true, default: "" },
+    source: {
+      type: String,
+      enum: ["online", "admin_manual"],
+      default: "online",
+    },
+    statusHistory: {
+      type: [statusHistorySchema],
+      default: [],
+    },
+  },
+  { timestamps: true },
+);
+
+bookingSchema.index({ status: 1, expiresAt: 1 });
+bookingSchema.index({ unit: 1, checkIn: 1, checkOut: 1 });
+
+module.exports = mongoose.model("Booking", bookingSchema);
