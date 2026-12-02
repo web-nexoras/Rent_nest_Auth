@@ -8,9 +8,41 @@ const unitSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
+    property: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Property",
+      default: null,
+      index: true,
+    },
+    category: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Category",
+      default: null,
+      index: true,
+    },
     floor: {
       type: String,
       trim: true,
+    },
+    floorLevel: {
+      type: Number,
+      min: 1,
+      default: 1,
+    },
+    view: {
+      type: String,
+      trim: true,
+      default: "City View",
+    },
+    isBookable: {
+      type: Boolean,
+      default: true,
+      index: true,
+    },
+    nightlyPremium: {
+      type: Number,
+      min: 0,
+      default: 0,
     },
     sizeSqft: {
       type: Number,

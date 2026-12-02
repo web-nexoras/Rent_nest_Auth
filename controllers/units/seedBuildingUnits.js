@@ -1,34 +1,23 @@
-const unitSchema = require("../../models/unitSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
-const { generateStandardBuildingUnits } = require("../../helpers/units/unitGenerator");
+const { seedDemoData } = require("../../helpers/units/seedService");
 const { invalidateCache } = require("../../middlewares/redisCache");
 
-// Seed the 48 building units (A-101 to L-1204) without overwriting existing units
+// Seed the default property, 4 categories, and 48 building units (A-101 to L-1204)
 const seedBuildingUnits = asyncHandler(async (req, res) => {
-  const blueprint = generateStandardBuildingUnits();
-  const existing = await unitSchema.find({}).select("unitNumber");
-  const existingNumbers = new Set(existing.map((u) => u.unitNumber.toUpperCase()));
+  const result = await seedDemoData();
 
-  const toInsert = blueprint.filter(
-    (unit) => !existingNumbers.has(unit.unitNumber.toUpperCase()),
-  );
-
-  if (toInsert.length > 0) {
-    await unitSchema.insertMany(toInsert, { ordered: false });
-  }
-
-  await invalidateCache("admin", "units");
-
-  const totalUnits = await unitSchema.countDocuments({});
+  await invalidateCache("admin", "units", "public", "categories", "property");
 
   return res.status(201).json({
     success: true,
     message:
-      toInsert.length > 0
-        ? `Generated ${toInsert.length} building units (Total: ${totalUnits} units across Floors A–L)`
-        : "All 48 standard building units (Floors A–L) are already initialized",
-    createdCount: toInsert.length,
-    totalUnits,
+      result.createdCount > 0 || result.updatedCount > 0
+        ? `Seeded demo property, ${result.categories.length} categories, ${result.createdCount} new units and ${result.updatedCount} upgraded units (Total: ${result.totalUnits})`
+        : "All 48 standard building units (Floors A–L) and 4 categories are already initialized",
+    createdCount: result.createdCount,
+    updatedCount: result.updatedCount,
+    totalUnits: result.totalUnits,
+    categoriesCount: result.categories.length,
   });
 });
 

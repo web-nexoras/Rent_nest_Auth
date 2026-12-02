@@ -7,6 +7,16 @@ const {
 } = require("../../helpers/cloudinary/cloudinaryUtils");
 const { parseNumber } = require("../../helpers/numbers");
 
+const parseBoolean = (val) => {
+  if (typeof val === "boolean") return val;
+  if (typeof val === "string") {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+  }
+  return undefined;
+};
+
 const updateUnit = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
@@ -19,7 +29,13 @@ const updateUnit = asyncHandler(async (req, res) => {
 
   const {
     unitNumber,
+    property,
+    category,
     floor,
+    floorLevel,
+    view,
+    isBookable,
+    nightlyPremium,
     sizeSqft,
     bedrooms,
     rentAmount,
@@ -60,7 +76,47 @@ const updateUnit = asyncHandler(async (req, res) => {
     unit.unitNumber = unitNumber.trim();
   }
 
+  if (property !== undefined) {
+    if (property && !mongoose.isValidObjectId(property)) {
+      return res.status(400).json({ success: false, message: "Invalid property ID" });
+    }
+    unit.property = property || null;
+  }
+
+  if (category !== undefined) {
+    if (category && !mongoose.isValidObjectId(category)) {
+      return res.status(400).json({ success: false, message: "Invalid category ID" });
+    }
+    unit.category = category || null;
+  }
+
   if (floor !== undefined) unit.floor = floor;
+
+  if (floorLevel !== undefined) {
+    const fLevel = parseNumber(floorLevel, "Floor level", { min: 1, integer: true });
+    if (fLevel.error) {
+      return res.status(400).json({ success: false, message: fLevel.error });
+    }
+    unit.floorLevel = fLevel.value;
+  }
+
+  if (view !== undefined) unit.view = String(view).trim();
+
+  if (isBookable !== undefined) {
+    const bookable = parseBoolean(isBookable);
+    if (bookable === undefined) {
+      return res.status(400).json({ success: false, message: "isBookable must be a boolean" });
+    }
+    unit.isBookable = bookable;
+  }
+
+  if (nightlyPremium !== undefined) {
+    const premium = parseNumber(nightlyPremium, "Nightly premium", { min: 0 });
+    if (premium.error) {
+      return res.status(400).json({ success: false, message: premium.error });
+    }
+    unit.nightlyPremium = premium.value;
+  }
 
   if (sizeSqft !== undefined) {
     const size = parseNumber(sizeSqft, "Size", { min: 0 });

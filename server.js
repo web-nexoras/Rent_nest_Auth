@@ -7,8 +7,7 @@ const cookieParser = require("cookie-parser");
 const dbConfig = require("./configs/dbConfig");
 const { errorHandler } = require("./middlewares/errorHandler");
 const { sendMonthlyRentReminders } = require("./helpers/reminders/rentReminderService");
-const unitSchema = require("./models/unitSchema");
-const { generateStandardBuildingUnits } = require("./helpers/units/unitGenerator");
+const { seedDemoData } = require("./helpers/units/seedService");
 
 const cors = require("cors");
 const PORT = process.env.PORT || 8000;
@@ -75,13 +74,13 @@ app.use(errorHandler);
 const startServer = async () => {
   const connected = await dbConfig();
   if (connected) {
-    // Auto-seed 48 building units (A-101 to L-1204) if database is empty
+    // Auto-seed default Property, 4 Categories, and 48 building units (A-101 to L-1204)
     try {
-      const unitCount = await unitSchema.countDocuments({});
-      if (unitCount === 0) {
-        const blueprint = generateStandardBuildingUnits();
-        await unitSchema.insertMany(blueprint, { ordered: false });
-        console.log(`Initialized ${blueprint.length} standard building units (A-101 to L-1204)`);
+      const seedResult = await seedDemoData();
+      if (seedResult.createdCount > 0 || seedResult.updatedCount > 0) {
+        console.log(
+          `Seeded/upgraded building demo data: ${seedResult.categories.length} categories, ${seedResult.totalUnits} units (created ${seedResult.createdCount}, updated ${seedResult.updatedCount})`,
+        );
       }
     } catch (err) {
       console.error("Building unit auto-seed check failed:", err.message);
