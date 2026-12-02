@@ -3,6 +3,8 @@ const authSchema = require("../models/authSchema");
 
 const authMiddleware = async (req, res, next) => {
   try {
+    if (req.user) return next();
+
     const accTkn = req.cookies?.accTkn;
 
     if (!accTkn) {
@@ -18,7 +20,6 @@ const authMiddleware = async (req, res, next) => {
 
     const decoded = jwt.verify(accTkn, process.env.JWT_SEC);
 
-  
     const user = await authSchema.findById(decoded._id).select("-password");
 
     if (!user) {

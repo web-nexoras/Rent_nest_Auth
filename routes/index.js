@@ -11,6 +11,9 @@ const unitRoutes = require("./unitRoute");
 const paymentRoutes = require("./paymentRoute");
 const maintenanceRoutes = require("./maintenanceRoute");
 const dashboardRoutes = require("./dashboardRoute");
+const categoryRoutes = require("./categoryRoute");
+const propertyRoutes = require("./propertyRoute");
+const publicRoutes = require("./publicRoute");
 
 const swaggerUiOptions = {
   customSiteTitle: "Rent Nest API — Interactive Swagger Docs",
@@ -49,12 +52,15 @@ router.use(baseUrl, (req, res, next) => {
   });
 });
 
+router.use(baseUrl, publicRoutes);
 router.use(baseUrl, authRoutes);
 router.use(baseUrl, noticeRoutes);
 router.use(baseUrl, unitRoutes);
 router.use(baseUrl, paymentRoutes);
 router.use(baseUrl, maintenanceRoutes);
 router.use(baseUrl, dashboardRoutes);
+router.use(baseUrl, categoryRoutes);
+router.use(baseUrl, propertyRoutes);
 
 router.use((req, res) => {
   return res.status(404).json({
