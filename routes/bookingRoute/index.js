@@ -1,24 +1,22 @@
 const express = require("express");
 const router = express.Router();
 
-const {
-  getAdminBookings,
-  getAdminBookingStats,
-  getAdminBookingById,
-  approveBooking,
-  rejectBooking,
-  adminCancelBooking,
-  checkInBooking,
-  checkOutBooking,
-  markBookingPaid,
-  createAdminBooking,
-  createMaintenanceBlock,
-  removeMaintenanceBlock,
-  getAdminCalendar,
-  getContactMessages,
-  updateContactMessage,
-} = require("../../controllers/bookings/adminBookingController");
-const { getAdminBookingInvoice } = require("../../controllers/bookings/invoiceController");
+const { getAdminBookings } = require("../../controllers/bookings/getAdminBookings");
+const { getAdminBookingStats } = require("../../controllers/bookings/getAdminBookingStats");
+const { getAdminBookingById } = require("../../controllers/bookings/getAdminBookingById");
+const { getAdminBookingInvoice } = require("../../controllers/bookings/getAdminBookingInvoice");
+const { approveBooking } = require("../../controllers/bookings/approveBooking");
+const { rejectBooking } = require("../../controllers/bookings/rejectBooking");
+const { adminCancelBooking } = require("../../controllers/bookings/adminCancelBooking");
+const { checkInBooking } = require("../../controllers/bookings/checkInBooking");
+const { checkOutBooking } = require("../../controllers/bookings/checkOutBooking");
+const { markBookingPaid } = require("../../controllers/bookings/markBookingPaid");
+const { createAdminBooking } = require("../../controllers/bookings/createAdminBooking");
+const { createMaintenanceBlock } = require("../../controllers/bookings/createMaintenanceBlock");
+const { removeMaintenanceBlock } = require("../../controllers/bookings/removeMaintenanceBlock");
+const { getAdminCalendar } = require("../../controllers/bookings/getAdminCalendar");
+const { getContactMessages } = require("../../controllers/contact/getContactMessages");
+const { updateContactMessage } = require("../../controllers/contact/updateContactMessage");
 const { authMiddleware } = require("../../middlewares/authMiddleware");
 const { checkActive } = require("../../middlewares/checkActive");
 const { adminOnly } = require("../../middlewares/adminOnly");

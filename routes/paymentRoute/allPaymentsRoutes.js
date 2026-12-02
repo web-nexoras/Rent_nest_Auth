@@ -14,13 +14,11 @@ const {
   sendBulkRemindersController,
 } = require("../../controllers/payments/sendRentReminder");
 const { initSslPayment } = require("../../controllers/payments/sslcommerz/initSslPayment");
-const {
-  sslPaymentSuccess,
-  sslPaymentIpn,
-  sslPaymentFail,
-  sslPaymentCancel,
-  renderSslSandboxCheckout,
-} = require("../../controllers/payments/sslcommerz/sslCallbacks");
+const { sslPaymentSuccess } = require("../../controllers/payments/sslcommerz/sslPaymentSuccess");
+const { sslPaymentIpn } = require("../../controllers/payments/sslcommerz/sslPaymentIpn");
+const { sslPaymentFail } = require("../../controllers/payments/sslcommerz/sslPaymentFail");
+const { sslPaymentCancel } = require("../../controllers/payments/sslcommerz/sslPaymentCancel");
+const { renderSslSandboxCheckout } = require("../../controllers/payments/sslcommerz/renderSslSandboxCheckout");
 
 const { adminOnly } = require("../../middlewares/adminOnly");
 const { requireApproved } = require("../../middlewares/requireApproved");

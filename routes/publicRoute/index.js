@@ -1,24 +1,18 @@
 const express = require("express");
 const router = express.Router();
 
-const { getPublicProperty } = require("../../controllers/property/propertyController");
-const {
-  getPublicCategories,
-  getPublicCategoryBySlug,
-} = require("../../controllers/categories/categoryController");
-const { getBookingQuote } = require("../../controllers/bookings/quoteController");
-const {
-  checkAvailability,
-  getPublicUnitCalendar,
-  createPublicBooking,
-  lookupPublicBooking,
-  cancelPublicBooking,
-} = require("../../controllers/bookings/publicBookingController");
-const { getPublicBookingInvoice } = require("../../controllers/bookings/invoiceController");
-const {
-  initBookingSslPayment,
-} = require("../../controllers/payments/sslcommerz/bookingPaymentController");
-const { submitContactMessage } = require("../../controllers/public/contactController");
+const { getPublicProperty } = require("../../controllers/property/getPublicProperty");
+const { getPublicCategories } = require("../../controllers/categories/getPublicCategories");
+const { getPublicCategoryBySlug } = require("../../controllers/categories/getPublicCategoryBySlug");
+const { getBookingQuote } = require("../../controllers/bookings/getBookingQuote");
+const { checkAvailability } = require("../../controllers/bookings/checkAvailability");
+const { getPublicUnitCalendar } = require("../../controllers/bookings/getPublicUnitCalendar");
+const { createPublicBooking } = require("../../controllers/bookings/createPublicBooking");
+const { lookupPublicBooking } = require("../../controllers/bookings/lookupPublicBooking");
+const { cancelPublicBooking } = require("../../controllers/bookings/cancelPublicBooking");
+const { getPublicBookingInvoice } = require("../../controllers/bookings/getPublicBookingInvoice");
+const { initBookingSslPayment } = require("../../controllers/payments/sslcommerz/initBookingSslPayment");
+const { submitContactMessage } = require("../../controllers/contact/submitContactMessage");
 const { publicLimiter } = require("../../middlewares/rateLimit");
 const { cacheGet } = require("../../middlewares/redisCache");
 

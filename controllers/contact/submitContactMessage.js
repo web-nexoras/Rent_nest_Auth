@@ -1,6 +1,6 @@
 const contactMessageSchema = require("../../models/contactMessageSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
-const { getOrInitProperty } = require("../property/propertyController");
+const { getOrInitProperty } = require("../../helpers/property/propertyService");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

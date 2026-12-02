@@ -2,20 +2,16 @@ const express = require("express");
 const router = express.Router();
 
 const allPaymentsRoutes = require("./allPaymentsRoutes.js");
-const {
-  sslPaymentSuccess,
-  sslPaymentIpn,
-  sslPaymentFail,
-  sslPaymentCancel,
-  renderSslSandboxCheckout,
-} = require("../../controllers/payments/sslcommerz/sslCallbacks");
-const {
-  bookingSslSuccess,
-  bookingSslIpn,
-  bookingSslFail,
-  bookingSslCancel,
-  renderBookingSandboxCheckout,
-} = require("../../controllers/payments/sslcommerz/bookingPaymentController");
+const { sslPaymentSuccess } = require("../../controllers/payments/sslcommerz/sslPaymentSuccess");
+const { sslPaymentIpn } = require("../../controllers/payments/sslcommerz/sslPaymentIpn");
+const { sslPaymentFail } = require("../../controllers/payments/sslcommerz/sslPaymentFail");
+const { sslPaymentCancel } = require("../../controllers/payments/sslcommerz/sslPaymentCancel");
+const { renderSslSandboxCheckout } = require("../../controllers/payments/sslcommerz/renderSslSandboxCheckout");
+const { bookingSslSuccess } = require("../../controllers/payments/sslcommerz/bookingSslSuccess");
+const { bookingSslIpn } = require("../../controllers/payments/sslcommerz/bookingSslIpn");
+const { bookingSslFail } = require("../../controllers/payments/sslcommerz/bookingSslFail");
+const { bookingSslCancel } = require("../../controllers/payments/sslcommerz/bookingSslCancel");
+const { renderBookingSandboxCheckout } = require("../../controllers/payments/sslcommerz/renderBookingSandboxCheckout");
 const { authMiddleware } = require("../../middlewares/authMiddleware.js");
 const { checkActive } = require("../../middlewares/checkActive.js");
 

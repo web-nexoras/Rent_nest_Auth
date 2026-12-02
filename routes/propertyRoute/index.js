@@ -1,10 +1,8 @@
 const express = require("express");
 const router = express.Router();
 
-const {
-  getAdminProperty,
-  updateProperty,
-} = require("../../controllers/property/propertyController");
+const { getAdminProperty } = require("../../controllers/property/getAdminProperty");
+const { updateProperty } = require("../../controllers/property/updateProperty");
 const { authMiddleware } = require("../../middlewares/authMiddleware");
 const { checkActive } = require("../../middlewares/checkActive");
 const { adminOnly } = require("../../middlewares/adminOnly");

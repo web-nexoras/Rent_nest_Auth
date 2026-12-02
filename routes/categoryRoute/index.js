@@ -1,13 +1,11 @@
 const express = require("express");
 const router = express.Router();
 
-const {
-  getAllCategories,
-  getCategoryById,
-  createCategory,
-  updateCategory,
-  deleteCategory,
-} = require("../../controllers/categories/categoryController");
+const { getAllCategories } = require("../../controllers/categories/getAllCategories");
+const { getCategoryById } = require("../../controllers/categories/getCategoryById");
+const { createCategory } = require("../../controllers/categories/createCategory");
+const { updateCategory } = require("../../controllers/categories/updateCategory");
+const { deleteCategory } = require("../../controllers/categories/deleteCategory");
 const { imageUpload } = require("../../helpers/upload");
 const { authMiddleware } = require("../../middlewares/authMiddleware");
 const { checkActive } = require("../../middlewares/checkActive");

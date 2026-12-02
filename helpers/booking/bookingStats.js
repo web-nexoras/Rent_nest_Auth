@@ -3,7 +3,7 @@ const bookingPaymentSchema = require("../../models/bookingPaymentSchema");
 const unitSchema = require("../../models/unitSchema");
 const unitNightSchema = require("../../models/unitNightSchema");
 const contactMessageSchema = require("../../models/contactMessageSchema");
-const { getOrInitProperty } = require("../../controllers/property/propertyController");
+const { getOrInitProperty } = require("../property/propertyService");
 const { getTodayInTimezone, addDays, diffNights } = require("./dates");
 
 const getBookingAnalytics = async ({ from, to } = {}) => {
