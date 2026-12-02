@@ -7,9 +7,10 @@ const getSenderDetails = () => {
   const senderEmail = (
     formattedSender?.[4] ||
     process.env.SMTP_USER ||
+    process.env.EMAIL_USER ||
     process.env.EMAIL_FROM ||
     process.env.SENDER_EMAIL ||
-    "webnexoras.bd@gmail.com"
+    ""
   ).trim();
   const senderName = (
     formattedSender?.[1] ||
@@ -22,8 +23,8 @@ const getSenderDetails = () => {
 };
 
 const sendViaSmtp = async ({ recipient, subject, htmlContent }) => {
-  const smtpUser = (process.env.SMTP_USER || "webnexoras.bd@gmail.com").trim();
-  const smtpPass = (process.env.SMTP_PASS || "lmwl nuqw anek wzjo").trim();
+  const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || "").trim();
+  const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || "").trim();
   if (!smtpUser || !smtpPass) return false;
 
   const { senderEmail, senderName } = getSenderDetails();

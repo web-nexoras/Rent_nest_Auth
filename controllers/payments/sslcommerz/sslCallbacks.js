@@ -160,7 +160,7 @@ const renderSslSandboxCheckout = asyncHandler(async (req, res) => {
         <div class="method">Nagad</div>
         <div class="method">Visa / Master</div>
       </div>
-      <div class="row"><span>Store ID</span><strong>${process.env.SSL_STORE_ID || "webne6aa18fd75c425"}</strong></div>
+      <div class="row"><span>Store ID</span><strong>${process.env.SSL_STORE_ID || "SANDBOX"}</strong></div>
       <div class="row"><span>Transaction Ref</span><strong>${tran_id}</strong></div>
       <div class="row"><span>Amount (Locked)</span><strong>৳${Number(amount).toLocaleString()} BDT</strong></div>
 

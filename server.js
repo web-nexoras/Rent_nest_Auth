@@ -1,6 +1,7 @@
 require("dotenv").config();
 
 const express = require("express");
+const helmet = require("helmet");
 const router = require("./routes");
 const cookieParser = require("cookie-parser");
 const dbConfig = require("./configs/dbConfig");
@@ -13,6 +14,13 @@ const cors = require("cors");
 const PORT = process.env.PORT || 8000;
 
 const app = express();
+
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
 
 if (process.env.NODE_ENV === "production") {
   app.set("trust proxy", 1);
@@ -64,35 +72,42 @@ app.use(router);
 
 app.use(errorHandler);
 
-dbConfig().then(async (connected) => {
-  if (!connected) return;
-
-  // Auto-seed 48 building units (A-101 to L-1204) if database is empty
-  try {
-    const unitCount = await unitSchema.countDocuments({});
-    if (unitCount === 0) {
-      const blueprint = generateStandardBuildingUnits();
-      await unitSchema.insertMany(blueprint, { ordered: false });
-      console.log(`Initialized ${blueprint.length} standard building units (A-101 to L-1204)`);
+const startServer = async () => {
+  const connected = await dbConfig();
+  if (connected) {
+    // Auto-seed 48 building units (A-101 to L-1204) if database is empty
+    try {
+      const unitCount = await unitSchema.countDocuments({});
+      if (unitCount === 0) {
+        const blueprint = generateStandardBuildingUnits();
+        await unitSchema.insertMany(blueprint, { ordered: false });
+        console.log(`Initialized ${blueprint.length} standard building units (A-101 to L-1204)`);
+      }
+    } catch (err) {
+      console.error("Building unit auto-seed check failed:", err.message);
     }
-  } catch (err) {
-    console.error("Building unit auto-seed check failed:", err.message);
+
+    // Daily scheduler for due and 10th-of-month overdue rent reminders
+    let lastRunDate = "";
+    const reminderHour = Number(process.env.RENT_REMINDER_HOUR ?? 9);
+    setInterval(() => {
+      const now = new Date();
+      const date = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+      if (now.getHours() !== reminderHour || lastRunDate === date) return;
+      lastRunDate = date;
+      sendMonthlyRentReminders().catch((error) =>
+        console.error("Rent reminder job failed:", error.message),
+      );
+    }, 60 * 1000);
   }
 
-  // Daily scheduler for due and 10th-of-month overdue rent reminders
-  let lastRunDate = "";
-  const reminderHour = Number(process.env.RENT_REMINDER_HOUR ?? 9);
-  setInterval(() => {
-    const now = new Date();
-    const date = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
-    if (now.getHours() !== reminderHour || lastRunDate === date) return;
-    lastRunDate = date;
-    sendMonthlyRentReminders().catch((error) =>
-      console.error("Rent reminder job failed:", error.message),
-    );
-  }, 60 * 1000);
-});
+  app.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
+  });
+};
 
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { app, startServer };

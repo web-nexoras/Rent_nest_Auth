@@ -6,10 +6,14 @@ const getSslBaseUrl = () => {
     : "https://sandbox.sslcommerz.com";
 };
 
-const getStoreCredentials = () => ({
-  store_id: (process.env.SSL_STORE_ID || "webne6aa18fd75c425").trim(),
-  store_passwd: (process.env.SSL_STORE_PASSWORD || "webne6aa18fd75c425@ssl").trim(),
-});
+const getStoreCredentials = () => {
+  const store_id = (process.env.SSL_STORE_ID || "").trim();
+  const store_passwd = (process.env.SSL_STORE_PASSWORD || "").trim();
+  if (!store_id || !store_passwd) {
+    throw new Error("SSLCommerz credentials (SSL_STORE_ID and SSL_STORE_PASSWORD) are not configured");
+  }
+  return { store_id, store_passwd };
+};
 
 const initSslSession = async (payload) => {
   const baseUrl = getSslBaseUrl();
