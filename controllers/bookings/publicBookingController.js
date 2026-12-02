@@ -30,6 +30,59 @@ const isDuplicateKeyError = (err) => {
   return false;
 };
 
+const normalizeDigits = (val = "") => String(val).replace(/\D/g, "");
+
+const matchesGuestContact = (booking, { email, phone, contact }) => {
+  const candidateEmail = (email || (contact && String(contact).includes("@") ? contact : "") || "")
+    .trim()
+    .toLowerCase();
+  const candidatePhone = (phone || (contact && !String(contact).includes("@") ? contact : "") || "").trim();
+
+  if (candidateEmail && booking.guest?.email?.toLowerCase() === candidateEmail) {
+    return true;
+  }
+
+  if (candidatePhone) {
+    if (booking.guest?.phone?.trim() === candidatePhone) return true;
+    const storedDigits = normalizeDigits(booking.guest?.phone);
+    const inputDigits = normalizeDigits(candidatePhone);
+    if (storedDigits.length >= 6 && inputDigits.length >= 6) {
+      if (storedDigits === inputDigits) return true;
+      if (storedDigits.slice(-10) === inputDigits.slice(-10)) return true;
+    }
+  }
+
+  return false;
+};
+
+const sanitizeBookingForGuest = (booking) => ({
+  _id: booking._id,
+  code: booking.code,
+  status: booking.status,
+  paymentStatus: booking.paymentStatus,
+  checkIn: booking.checkIn,
+  checkOut: booking.checkOut,
+  nights: booking.nights,
+  adults: booking.adults,
+  children: booking.children,
+  rateType: booking.rateType,
+  pricing: booking.pricing,
+  expiresAt: booking.expiresAt,
+  approvedAt: booking.approvedAt,
+  confirmedAt: booking.confirmedAt,
+  checkedInAt: booking.checkedInAt,
+  completedAt: booking.completedAt,
+  rejectedAt: booking.rejectedAt,
+  cancelledAt: booking.cancelledAt,
+  expiredAt: booking.expiredAt,
+  rejectReason: booking.rejectReason || undefined,
+  cancelReason: booking.cancelReason || undefined,
+  guest: booking.guest,
+  unit: booking.unit,
+  category: booking.category,
+  createdAt: booking.createdAt,
+});
+
 // GET /api/v1/public/availability?checkIn&checkOut&guests&category&floor
 const checkAvailability = asyncHandler(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -198,7 +251,6 @@ const createPublicBooking = asyncHandler(async (req, res) => {
     });
   }
 
-  // Expire stale holds before locking nights
   await expireStaleBookings();
 
   const pricing = calculateBookingPricing({
@@ -272,7 +324,6 @@ const createPublicBooking = asyncHandler(async (req, res) => {
   try {
     await unitNightSchema.insertMany(nightDocs, { ordered: false });
   } catch (err) {
-    // Roll back booking and any partial UnitNight rows inserted during this attempt
     await unitNightSchema.deleteMany({ booking: booking._id });
     await bookingSchema.deleteOne({ _id: booking._id });
 
@@ -300,18 +351,8 @@ const createPublicBooking = asyncHandler(async (req, res) => {
     message: isInstant
       ? "Booking approved. Please complete payment before the hold expires."
       : "Booking request submitted. Awaiting admin approval.",
-    booking: {
-      _id: booking._id,
-      code: booking.code,
-      status: booking.status,
-      paymentStatus: booking.paymentStatus,
-      checkIn: booking.checkIn,
-      checkOut: booking.checkOut,
-      nights: booking.nights,
-      adults: booking.adults,
-      children: booking.children,
-      pricing: booking.pricing,
-      expiresAt: booking.expiresAt,
+    booking: sanitizeBookingForGuest({
+      ...booking.toObject(),
       unit: {
         _id: unit._id,
         unitNumber: unit.unitNumber,
@@ -323,8 +364,103 @@ const createPublicBooking = asyncHandler(async (req, res) => {
         name: category.name,
         slug: category.slug,
       },
-      guest: booking.guest,
-    },
+    }),
+  });
+});
+
+// POST /api/v1/public/bookings/lookup
+const lookupPublicBooking = asyncHandler(async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+
+  const { code, email, phone, contact } = req.body || {};
+  const cleanCode = typeof code === "string" ? code.trim().toUpperCase() : "";
+
+  if (!cleanCode || (!email && !phone && !contact)) {
+    return res.status(400).json({
+      success: false,
+      message: "Booking code and guest email or phone are required",
+    });
+  }
+
+  await expireStaleBookings();
+
+  const booking = await bookingSchema
+    .findOne({ code: cleanCode })
+    .populate("unit", "unitNumber floor floorLevel view images")
+    .populate("category", "name slug images bedrooms bathrooms maxGuests")
+    .lean();
+
+  if (!booking || !matchesGuestContact(booking, { email, phone, contact })) {
+    return res.status(404).json({
+      success: false,
+      message: "Booking not found or contact details do not match",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    booking: sanitizeBookingForGuest(booking),
+  });
+});
+
+// POST /api/v1/public/bookings/:code/cancel
+const cancelPublicBooking = asyncHandler(async (req, res) => {
+  const cleanCode = String(req.params.code || "").trim().toUpperCase();
+  const { email, phone, contact, reason = "" } = req.body || {};
+
+  if (!cleanCode || (!email && !phone && !contact)) {
+    return res.status(400).json({
+      success: false,
+      message: "Booking code and guest email or phone are required",
+    });
+  }
+
+  await expireStaleBookings();
+
+  const booking = await bookingSchema.findOne({ code: cleanCode });
+  if (!booking || !matchesGuestContact(booking, { email, phone, contact })) {
+    return res.status(404).json({
+      success: false,
+      message: "Booking not found or contact details do not match",
+    });
+  }
+
+  if (!["pending", "approved", "confirmed"].includes(booking.status)) {
+    return res.status(409).json({
+      success: false,
+      message: `Cannot cancel booking in '${booking.status}' status`,
+    });
+  }
+
+  const now = new Date();
+  const wasPaid = booking.status === "confirmed" || booking.paymentStatus === "paid";
+
+  booking.status = "cancelled";
+  booking.cancelledAt = now;
+  booking.cancelReason = typeof reason === "string" ? reason.trim() : "";
+  booking.expiresAt = null;
+  if (wasPaid) {
+    booking.paymentStatus = "refund_due";
+  }
+  booking.statusHistory.push({
+    status: "cancelled",
+    note: booking.cancelReason
+      ? `Cancelled by guest: ${booking.cancelReason}`
+      : "Cancelled by guest",
+    actor: "guest",
+    at: now,
+  });
+
+  await booking.save();
+  await unitNightSchema.deleteMany({ booking: booking._id });
+  await invalidateCache("admin", "units", "public");
+
+  return res.status(200).json({
+    success: true,
+    message: wasPaid
+      ? "Booking cancelled. Refund is due and nights have been released."
+      : "Booking cancelled and nights have been released.",
+    booking: sanitizeBookingForGuest(booking.toObject()),
   });
 });
 
@@ -332,4 +468,8 @@ module.exports = {
   checkAvailability,
   getPublicUnitCalendar,
   createPublicBooking,
+  lookupPublicBooking,
+  cancelPublicBooking,
+  matchesGuestContact,
+  sanitizeBookingForGuest,
 };
