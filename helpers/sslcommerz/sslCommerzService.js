@@ -55,6 +55,7 @@ const initSslSession = async (payload) => {
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: params.toString(),
+    signal: AbortSignal.timeout(8000),
   });
 
   return response.json();
@@ -75,6 +76,7 @@ const validateSslPayment = async (valId) => {
   try {
     const response = await fetch(
       `${baseUrl}/validator/api/validationserverAPI.php?${query.toString()}`,
+      { signal: AbortSignal.timeout(8000) },
     );
     return await response.json();
   } catch (error) {

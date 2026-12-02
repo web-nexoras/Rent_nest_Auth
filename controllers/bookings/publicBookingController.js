@@ -19,6 +19,11 @@ const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
 const { getAvailableUnits, getUnitCalendar } = require("../../helpers/booking/availability");
 const { parseNumber } = require("../../helpers/numbers");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const {
+  sendBookingSubmittedEmails,
+  sendBookingApprovedEmail,
+  sendBookingCancelledOrExpiredEmail,
+} = require("../../helpers/email/bookingEmails");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -346,6 +351,12 @@ const createPublicBooking = asyncHandler(async (req, res) => {
 
   await invalidateCache("admin", "units", "public");
 
+  if (isInstant) {
+    sendBookingApprovedEmail({ booking, unit, category, property }).catch(() => {});
+  } else {
+    sendBookingSubmittedEmails({ booking, unit, category, property }).catch(() => {});
+  }
+
   return res.status(201).json({
     success: true,
     message: isInstant
@@ -454,6 +465,8 @@ const cancelPublicBooking = asyncHandler(async (req, res) => {
   await booking.save();
   await unitNightSchema.deleteMany({ booking: booking._id });
   await invalidateCache("admin", "units", "public");
+
+  sendBookingCancelledOrExpiredEmail({ booking, kind: "cancelled" }).catch(() => {});
 
   return res.status(200).json({
     success: true,

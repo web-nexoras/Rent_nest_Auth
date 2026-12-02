@@ -23,6 +23,12 @@ const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
 const { parseNumber } = require("../../helpers/numbers");
 const { getPagination } = require("../../helpers/pagination");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const {
+  sendBookingApprovedEmail,
+  sendBookingRejectedEmail,
+  sendBookingPaymentReceiptEmail,
+  sendBookingCancelledOrExpiredEmail,
+} = require("../../helpers/email/bookingEmails");
 
 const isDuplicateKeyError = (err) => {
   if (!err) return false;
@@ -145,6 +151,12 @@ const approveBooking = asyncHandler(async (req, res) => {
   await booking.save();
   await invalidateCache("admin", "units", "public");
 
+  const [unitDoc, catDoc] = await Promise.all([
+    unitSchema.findById(booking.unit).select("unitNumber").lean(),
+    categorySchema.findById(booking.category).select("name").lean(),
+  ]);
+  sendBookingApprovedEmail({ booking, unit: unitDoc, category: catDoc, property }).catch(() => {});
+
   return res.status(200).json({
     success: true,
     message: "Booking approved successfully",
@@ -188,6 +200,9 @@ const rejectBooking = asyncHandler(async (req, res) => {
   await booking.save();
   await unitNightSchema.deleteMany({ booking: booking._id });
   await invalidateCache("admin", "units", "public");
+
+  const unitDoc = await unitSchema.findById(booking.unit).select("unitNumber").lean();
+  sendBookingRejectedEmail({ booking, unit: unitDoc, reason }).catch(() => {});
 
   return res.status(200).json({
     success: true,
@@ -236,6 +251,9 @@ const adminCancelBooking = asyncHandler(async (req, res) => {
   await booking.save();
   await unitNightSchema.deleteMany({ booking: booking._id });
   await invalidateCache("admin", "units", "public");
+
+  const unitDoc = await unitSchema.findById(booking.unit).select("unitNumber").lean();
+  sendBookingCancelledOrExpiredEmail({ booking, unit: unitDoc, kind: "cancelled" }).catch(() => {});
 
   return res.status(200).json({
     success: true,
@@ -354,7 +372,7 @@ const markBookingPaid = asyncHandler(async (req, res) => {
     typeof req.body?.method === "string" && req.body.method.trim()
       ? req.body.method.trim()
       : "Cash";
-  await bookingPaymentSchema.create({
+  const paymentDoc = await bookingPaymentSchema.create({
     property: booking.property,
     booking: booking._id,
     tranId: `RNB-MANUAL-${booking.code}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
@@ -366,6 +384,17 @@ const markBookingPaid = asyncHandler(async (req, res) => {
   });
 
   await invalidateCache("admin", "units", "public");
+
+  const [unitDoc, catDoc] = await Promise.all([
+    unitSchema.findById(booking.unit).select("unitNumber").lean(),
+    categorySchema.findById(booking.category).select("name").lean(),
+  ]);
+  sendBookingPaymentReceiptEmail({
+    booking,
+    unit: unitDoc,
+    category: catDoc,
+    payment: paymentDoc,
+  }).catch(() => {});
 
   return res.status(200).json({
     success: true,
@@ -524,8 +553,9 @@ const createAdminBooking = asyncHandler(async (req, res) => {
     throw err;
   }
 
+  let paymentDoc = null;
   if (paid) {
-    await bookingPaymentSchema.create({
+    paymentDoc = await bookingPaymentSchema.create({
       property: booking.property,
       booking: booking._id,
       tranId: `RNB-MANUAL-${booking.code}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
@@ -538,6 +568,22 @@ const createAdminBooking = asyncHandler(async (req, res) => {
   }
 
   await invalidateCache("admin", "units", "public");
+
+  if (paid) {
+    sendBookingPaymentReceiptEmail({
+      booking,
+      unit,
+      category,
+      payment: paymentDoc,
+    }).catch(() => {});
+  } else {
+    sendBookingApprovedEmail({
+      booking,
+      unit,
+      category,
+      property,
+    }).catch(() => {});
+  }
 
   return res.status(201).json({
     success: true,

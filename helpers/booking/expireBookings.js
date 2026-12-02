@@ -1,6 +1,7 @@
 const bookingSchema = require("../../models/bookingSchema");
 const unitNightSchema = require("../../models/unitNightSchema");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const { sendBookingCancelledOrExpiredEmail } = require("../email/bookingEmails");
 
 /**
  * Atomically expires pending/approved bookings whose hold window (expiresAt)
@@ -63,6 +64,10 @@ const expireStaleBookings = async ({ now = new Date(), onExpire = null } = {}) =
       Promise.resolve(onExpire(booking)).catch((err) =>
         console.error("Booking expiry hook failed:", err.message),
       );
+    }
+  } else {
+    for (const booking of expiredBookings) {
+      sendBookingCancelledOrExpiredEmail({ booking, kind: "expired" }).catch(() => {});
     }
   }
 

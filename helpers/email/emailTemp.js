@@ -57,7 +57,7 @@ const shell = (preheader, content) => `
   </html>
 `;
 
-const emailTemp = ({ otp, resetLink, title, message, details }) => {
+const emailTemp = ({ otp, resetLink, title, message, details, actionUrl, actionLabel }) => {
   if (resetLink) {
     const content = `
       <div style="display:inline-block;padding:8px 12px;border:1px solid #E5DEC9;border-radius:999px;background:#FAF7F2;color:#8A6B1E;font-size:10px;font-weight:bold;letter-spacing:1.4px;text-transform:uppercase">Account Security</div>
@@ -71,13 +71,23 @@ const emailTemp = ({ otp, resetLink, title, message, details }) => {
 
   if (title) {
     const rows = details
-      ? Object.entries(details).map(([key, value]) => `<tr><td style="padding:11px 8px;border-bottom:1px solid #EEE9DD;color:#6E675F;font-size:13px">${escapeHtml(key)}</td><td align="right" style="padding:11px 8px;border-bottom:1px solid #EEE9DD;color:#141413;font-size:13px;font-weight:bold">${escapeHtml(value)}</td></tr>`).join("")
+      ? Object.entries(details)
+          .filter(([, value]) => value !== undefined && value !== null && value !== "")
+          .map(
+            ([key, value]) =>
+              `<tr><td style="padding:11px 8px;border-bottom:1px solid #EEE9DD;color:#6E675F;font-size:13px">${escapeHtml(key)}</td><td align="right" style="padding:11px 8px;border-bottom:1px solid #EEE9DD;color:#141413;font-size:13px;font-weight:bold">${escapeHtml(value)}</td></tr>`,
+          )
+          .join("")
+      : "";
+    const cta = actionUrl
+      ? `<p style="margin:26px 0 6px;text-align:center"><a href="${escapeHtml(actionUrl)}" style="display:inline-block;padding:14px 26px;border-radius:12px;background:#D4AF37;color:#141413;font-size:14px;font-weight:bold;text-decoration:none">${escapeHtml(actionLabel || "View Booking")}</a></p>`
       : "";
     const content = `
       <div style="display:inline-block;padding:8px 12px;border:1px solid #E5DEC9;border-radius:999px;background:#FAF7F2;color:#8A6B1E;font-size:10px;font-weight:bold;letter-spacing:1.4px;text-transform:uppercase">Rent Nest Update</div>
       <h1 style="margin:20px 0 10px;color:#141413;font-size:24px;line-height:1.3">${escapeHtml(title)}</h1>
       <p style="margin:0;color:#6E675F;font-size:14px;line-height:1.8">${escapeHtml(message)}</p>
       ${rows ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:22px;border-collapse:collapse">${rows}</table>` : ""}
+      ${cta}
     `;
     return shell(title, content);
   }

@@ -17,6 +17,7 @@ const {
   getContactMessages,
   updateContactMessage,
 } = require("../../controllers/bookings/adminBookingController");
+const { getAdminBookingInvoice } = require("../../controllers/bookings/invoiceController");
 const { authMiddleware } = require("../../middlewares/authMiddleware");
 const { checkActive } = require("../../middlewares/checkActive");
 const { adminOnly } = require("../../middlewares/adminOnly");
@@ -27,6 +28,7 @@ const requireAdmin = [authMiddleware, checkActive, adminOnly];
 router.get("/admin/bookings", ...requireAdmin, getAdminBookings);
 router.post("/admin/bookings", ...requireAdmin, createAdminBooking);
 router.get("/admin/bookings/:id", ...requireAdmin, getAdminBookingById);
+router.get("/admin/bookings/:id/invoice", ...requireAdmin, getAdminBookingInvoice);
 router.patch("/admin/bookings/:id/approve", ...requireAdmin, approveBooking);
 router.patch("/admin/bookings/:id/reject", ...requireAdmin, rejectBooking);
 router.patch("/admin/bookings/:id/cancel", ...requireAdmin, adminCancelBooking);

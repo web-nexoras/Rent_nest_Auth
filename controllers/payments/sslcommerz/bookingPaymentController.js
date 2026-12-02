@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const bookingSchema = require("../../../models/bookingSchema");
 const bookingPaymentSchema = require("../../../models/bookingPaymentSchema");
+const categorySchema = require("../../../models/categorySchema");
 const unitSchema = require("../../../models/unitSchema");
 const unitNightSchema = require("../../../models/unitNightSchema");
 const { asyncHandler } = require("../../../middlewares/asyncHandler");
@@ -13,6 +14,7 @@ const {
 const { expireStaleBookings } = require("../../../helpers/booking/expireBookings");
 const { enumerateNights } = require("../../../helpers/booking/dates");
 const { sendNoticeEmail } = require("../../../helpers/email/mailService");
+const { sendBookingPaymentReceiptEmail } = require("../../../helpers/email/bookingEmails");
 const { invalidateCache } = require("../../../middlewares/redisCache");
 
 const getClientBaseUrl = () => {
@@ -191,6 +193,22 @@ const processBookingPaymentSuccess = async ({ data = {} }) => {
   await invalidateCache("admin", "units", "public");
 
   const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
+  if (outcome === "confirmed") {
+    Promise.all([
+      unitSchema.findById(booking.unit).select("unitNumber").lean(),
+      categorySchema.findById(booking.category).select("name").lean(),
+    ])
+      .then(([unitDoc, catDoc]) =>
+        sendBookingPaymentReceiptEmail({
+          booking,
+          unit: unitDoc,
+          category: catDoc,
+          payment: updatedPayment,
+        }),
+      )
+      .catch(() => {});
+  }
+
   return { ok: true, alreadyProcessed: false, outcome, payment: updatedPayment, booking };
 };
 

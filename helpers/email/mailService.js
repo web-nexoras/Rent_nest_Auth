@@ -112,12 +112,12 @@ const sendViaBrevo = async ({ recipient, subject, htmlContent }) => {
   return true;
 };
 
-const sendEmail = async ({ email, subject, otp, resetLink, title, message, details }) => {
+const sendEmail = async ({ email, subject, otp, resetLink, title, message, details, actionUrl, actionLabel }) => {
   const notifyEmail = (process.env.NOTIFY_EMAIL || "").trim();
   const recipient = (email || notifyEmail).trim();
   if (!recipient) throw new Error("Email recipient is required");
 
-  const htmlContent = emailTemp({ otp, resetLink, title, message, details });
+  const htmlContent = emailTemp({ otp, resetLink, title, message, details, actionUrl, actionLabel });
 
   let sent = false;
   let lastError = null;
@@ -178,9 +178,9 @@ const mailSender = async ({ email, subject, otp, resetLink }) => {
   await sendEmail({ email, subject, otp, resetLink });
 };
 
-const sendNoticeEmail = async ({ email, subject, title, message, details }) => {
+const sendNoticeEmail = async ({ email, subject, title, message, details, actionUrl, actionLabel }) => {
   try {
-    await sendEmail({ email, subject, title, message, details });
+    await sendEmail({ email, subject, title, message, details, actionUrl, actionLabel });
     return true;
   } catch (err) {
     console.error("[Rent Nest Notice Email Error]:", err.message);

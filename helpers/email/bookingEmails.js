@@ -1,0 +1,161 @@
+const { sendNoticeEmail } = require("./mailService");
+
+const getClientBaseUrl = () => {
+  const first = (process.env.CLIENT_URL || "http://localhost:3000").split(",")[0].trim();
+  return first || "http://localhost:3000";
+};
+
+const getAdminNotifyEmail = (property) =>
+  (
+    process.env.NOTIFY_EMAIL ||
+    property?.contact?.email ||
+    process.env.SMTP_USER ||
+    process.env.EMAIL_USER ||
+    ""
+  ).trim();
+
+const formatMoney = (amount, currency = "BDT") =>
+  `${Number(amount || 0).toLocaleString()} ${currency}`;
+
+const sendBookingSubmittedEmails = async ({ booking, unit, category, property }) => {
+  const clientUrl = getClientBaseUrl();
+  const lookupUrl = `${clientUrl}/bookings/${encodeURIComponent(booking.code)}`;
+
+  if (booking.guest?.email) {
+    await sendNoticeEmail({
+      email: booking.guest.email,
+      subject: `Booking Request Received — ${booking.code}`,
+      title: "Booking Request Received",
+      message: `Hello ${booking.guest.name}, we received your stay request at ${property?.name || "Rent Nest"}. Our team will review and notify you shortly.`,
+      details: {
+        "Booking Code": booking.code,
+        Unit: unit?.unitNumber || "",
+        Category: category?.name || "",
+        "Check-In": booking.checkIn,
+        "Check-Out": booking.checkOut,
+        Nights: String(booking.nights),
+        "Estimated Total": formatMoney(booking.pricing?.total, booking.pricing?.currency),
+        Status: "Pending Approval",
+      },
+      actionUrl: lookupUrl,
+      actionLabel: "Track Booking",
+    });
+  }
+
+  const adminEmail = getAdminNotifyEmail(property);
+  if (adminEmail) {
+    await sendNoticeEmail({
+      email: adminEmail,
+      subject: `New Booking Request: ${booking.code} (${unit?.unitNumber || "Unit"})`,
+      title: "New Guest Booking Request",
+      message: `${booking.guest.name} (${booking.guest.phone}) requested ${unit?.unitNumber || "a unit"} from ${booking.checkIn} to ${booking.checkOut}.`,
+      details: {
+        "Booking Code": booking.code,
+        Guest: `${booking.guest.name} (${booking.guest.email})`,
+        Phone: booking.guest.phone,
+        Unit: unit?.unitNumber || "",
+        Dates: `${booking.checkIn} -> ${booking.checkOut} (${booking.nights} nights)`,
+        Total: formatMoney(booking.pricing?.total, booking.pricing?.currency),
+      },
+    });
+  }
+};
+
+const sendBookingApprovedEmail = async ({ booking, unit, category, property }) => {
+  if (!booking.guest?.email) return;
+  const clientUrl = getClientBaseUrl();
+  const paymentLink = `${clientUrl}/bookings/${encodeURIComponent(booking.code)}?pay=1`;
+
+  await sendNoticeEmail({
+    email: booking.guest.email,
+    subject: `Booking Approved — Pay Now (${booking.code})`,
+    title: "Your Booking Is Approved!",
+    message: `Good news ${booking.guest.name}! Your booking ${booking.code} at ${property?.name || "Rent Nest"} is approved. Please complete payment before your hold expires to confirm your stay.`,
+    details: {
+      "Booking Code": booking.code,
+      Unit: unit?.unitNumber || "",
+      Category: category?.name || "",
+      "Check-In": booking.checkIn,
+      "Check-Out": booking.checkOut,
+      "Total Due": formatMoney(booking.pricing?.total, booking.pricing?.currency),
+      "Hold Expires": booking.expiresAt ? new Date(booking.expiresAt).toUTCString() : "N/A",
+    },
+    actionUrl: paymentLink,
+    actionLabel: "Complete Payment",
+  });
+};
+
+const sendBookingRejectedEmail = async ({ booking, unit, reason = "" }) => {
+  if (!booking.guest?.email) return;
+  await sendNoticeEmail({
+    email: booking.guest.email,
+    subject: `Booking Update — ${booking.code} Declined`,
+    title: "Booking Request Declined",
+    message: `Hello ${booking.guest.name}, unfortunately your booking request ${booking.code} could not be approved.`,
+    details: {
+      "Booking Code": booking.code,
+      Unit: unit?.unitNumber || "",
+      Dates: `${booking.checkIn} to ${booking.checkOut}`,
+      Reason: reason || booking.rejectReason || "Dates or unit unavailable",
+    },
+  });
+};
+
+const sendBookingPaymentReceiptEmail = async ({ booking, unit, category, payment }) => {
+  if (!booking.guest?.email) return;
+  const clientUrl = getClientBaseUrl();
+  const receiptUrl = `${clientUrl}/bookings/${encodeURIComponent(booking.code)}`;
+
+  await sendNoticeEmail({
+    email: booking.guest.email,
+    subject: `Booking Confirmed & Receipt — ${booking.code}`,
+    title: "Booking Confirmed & Payment Receipt",
+    message: `Thank you ${booking.guest.name}! Your payment has been verified and your reservation ${booking.code} is confirmed.`,
+    details: {
+      "Booking Code": booking.code,
+      "Invoice / Receipt": `INV-${booking.code}`,
+      Unit: unit?.unitNumber || "",
+      Category: category?.name || "",
+      "Check-In": booking.checkIn,
+      "Check-Out": booking.checkOut,
+      Nights: String(booking.nights),
+      "Amount Paid": formatMoney(payment?.amount ?? booking.pricing?.total, booking.pricing?.currency),
+      "Payment Method": payment?.method || "SSLCommerz",
+      "Transaction ID": payment?.tranId || "Confirmed",
+      Status: "Confirmed & Paid",
+    },
+    actionUrl: receiptUrl,
+    actionLabel: "View Booking & Invoice",
+  });
+};
+
+const sendBookingCancelledOrExpiredEmail = async ({ booking, unit, kind = "cancelled" }) => {
+  if (!booking.guest?.email) return;
+  const isExpired = kind === "expired";
+  await sendNoticeEmail({
+    email: booking.guest.email,
+    subject: isExpired
+      ? `Booking Hold Expired — ${booking.code}`
+      : `Booking Cancelled — ${booking.code}`,
+    title: isExpired ? "Booking Hold Expired" : "Booking Cancelled",
+    message: isExpired
+      ? `Hello ${booking.guest.name}, the temporary hold for booking ${booking.code} has expired and the dates have been released.`
+      : `Hello ${booking.guest.name}, your booking ${booking.code} has been cancelled and the dates have been released.`,
+    details: {
+      "Booking Code": booking.code,
+      Unit: unit?.unitNumber || "",
+      Dates: `${booking.checkIn} to ${booking.checkOut}`,
+      Status: isExpired ? "Expired" : "Cancelled",
+      "Payment Status": booking.paymentStatus === "refund_due" ? "Refund Due" : booking.paymentStatus,
+      Reason: !isExpired && booking.cancelReason ? booking.cancelReason : undefined,
+    },
+  });
+};
+
+module.exports = {
+  sendBookingSubmittedEmails,
+  sendBookingApprovedEmail,
+  sendBookingRejectedEmail,
+  sendBookingPaymentReceiptEmail,
+  sendBookingCancelledOrExpiredEmail,
+};

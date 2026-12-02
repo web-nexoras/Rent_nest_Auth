@@ -14,6 +14,7 @@ const {
   lookupPublicBooking,
   cancelPublicBooking,
 } = require("../../controllers/bookings/publicBookingController");
+const { getPublicBookingInvoice } = require("../../controllers/bookings/invoiceController");
 const {
   initBookingSslPayment,
 } = require("../../controllers/payments/sslcommerz/bookingPaymentController");
@@ -27,7 +28,7 @@ router.get("/public/property", cacheGet("public", 60), getPublicProperty);
 router.get("/public/categories", cacheGet("public", 60), getPublicCategories);
 router.get("/public/categories/:slug", cacheGet("public", 60), getPublicCategoryBySlug);
 
-// Live availability, booking lifecycle, payment init & contact endpoints (no response cache)
+// Live availability, booking lifecycle, invoice, payment init & contact endpoints (no response cache)
 router.get("/public/availability", checkAvailability);
 router.get("/public/units/:id/calendar", getPublicUnitCalendar);
 router.post("/public/quote", getBookingQuote);
@@ -35,6 +36,7 @@ router.post("/public/bookings", createPublicBooking);
 router.post("/public/bookings/lookup", lookupPublicBooking);
 router.post("/public/bookings/:code/cancel", cancelPublicBooking);
 router.post("/public/bookings/:code/pay", initBookingSslPayment);
+router.get("/public/bookings/:code/invoice", getPublicBookingInvoice);
 router.post("/public/contact", submitContactMessage);
 
 module.exports = router;
