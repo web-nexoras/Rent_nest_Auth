@@ -16,6 +16,7 @@ const {
 const { initSslPayment } = require("../../controllers/payments/sslcommerz/initSslPayment");
 const {
   sslPaymentSuccess,
+  sslPaymentIpn,
   sslPaymentFail,
   sslPaymentCancel,
   renderSslSandboxCheckout,
@@ -37,7 +38,7 @@ router.post("/subscription/fail", sslPaymentFail);
 router.get("/subscription/fail", sslPaymentFail);
 router.post("/subscription/cancel", sslPaymentCancel);
 router.get("/subscription/cancel", sslPaymentCancel);
-router.post("/ssl/ipn", sslPaymentSuccess);
+router.post("/ssl/ipn", sslPaymentIpn);
 
 // Tenant payment history & receipts
 router.get("/my-payments", requireApproved, cacheGet("payments", 20), getMyPayments);

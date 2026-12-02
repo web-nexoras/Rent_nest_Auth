@@ -3,7 +3,7 @@ const paymentSchema = require("../../../models/paymentSchema");
 const authSchema = require("../../../models/authSchema");
 const unitSchema = require("../../../models/unitSchema");
 const { getCurrentMonth, isValidMonth } = require("../../../helpers/month");
-const { initSslSession } = require("../../../helpers/sslcommerz/sslCommerzService");
+const { initSslSession, isDemoModeEnabled } = require("../../../helpers/sslcommerz/sslCommerzService");
 const { invalidateCache } = require("../../../middlewares/redisCache");
 
 // Initialize SSLCommerz payment session locked to unit.rentAmount
@@ -146,21 +146,11 @@ const initSslPayment = asyncHandler(async (req, res) => {
         paymentId: payment._id,
       });
     }
-
-    // Fallback to built-in interactive sandbox checkout page if external sandbox is unreachable
-    const fallbackUrl = `${serverOrigin}${baseUrl}/payments/ssl/sandbox-checkout?tran_id=${encodeURIComponent(tranId)}&amount=${fixedAmount}&unit=${encodeURIComponent(unit.unitNumber)}&month=${encodeURIComponent(month)}`;
-    return res.status(200).json({
-      success: true,
-      message: "SSLCommerz Sandbox Checkout Ready",
-      gatewayUrl: fallbackUrl,
-      transactionId: tranId,
-      amount: fixedAmount,
-      month,
-      unitNumber: unit.unitNumber,
-      paymentId: payment._id,
-      mode: "sandbox-direct",
-    });
   } catch (error) {
+    console.warn("SSLCommerz rent init error:", error.message);
+  }
+
+  if (isDemoModeEnabled()) {
     const fallbackUrl = `${serverOrigin}${baseUrl}/payments/ssl/sandbox-checkout?tran_id=${encodeURIComponent(tranId)}&amount=${fixedAmount}&unit=${encodeURIComponent(unit.unitNumber)}&month=${encodeURIComponent(month)}`;
     return res.status(200).json({
       success: true,
@@ -174,6 +164,11 @@ const initSslPayment = asyncHandler(async (req, res) => {
       mode: "sandbox-direct",
     });
   }
+
+  return res.status(502).json({
+    success: false,
+    message: "Unable to initialize SSLCommerz payment session",
+  });
 });
 
 module.exports = { initSslPayment };

@@ -2,7 +2,11 @@ const { asyncHandler } = require("../../../middlewares/asyncHandler");
 const paymentSchema = require("../../../models/paymentSchema");
 const authSchema = require("../../../models/authSchema");
 const unitSchema = require("../../../models/unitSchema");
-const { validateSslPayment } = require("../../../helpers/sslcommerz/sslCommerzService");
+const {
+  isDemoModeEnabled,
+  signDemoToken,
+  verifySslGatewayPayload,
+} = require("../../../helpers/sslcommerz/sslCommerzService");
 const { sendNoticeEmail } = require("../../../helpers/email/mailService");
 const { invalidateCache } = require("../../../middlewares/redisCache");
 
@@ -28,30 +32,37 @@ const findPaymentFromCallback = async (data = {}) => {
   return null;
 };
 
-// Auto-verify payment on SSLCommerz success callback and redirect to tenant receipt
-const sslPaymentSuccess = asyncHandler(async (req, res) => {
-  const data = { ...req.query, ...req.body };
+const verifyAndSettleRentPayment = async ({ data = {} }) => {
   const payment = await findPaymentFromCallback(data);
-  const clientUrl = getClientBaseUrl();
-
   if (!payment) {
-    return res.redirect(`${clientUrl}/tenant/payments?ssl=error`);
+    return { ok: false, statusCode: 404, reason: "Payment record not found" };
   }
 
-  let validation = null;
-  if (data.val_id) {
-    validation = await validateSslPayment(data.val_id);
+  const verification = await verifySslGatewayPayload({
+    data,
+    expectedTranId: payment.transactionId,
+    expectedAmount: payment.amount,
+    expectedCurrency: "BDT",
+  });
+
+  if (!verification.ok) {
+    return { ok: false, statusCode: 400, reason: verification.reason, payment };
   }
 
+  if (payment.status === "verified") {
+    return { ok: true, alreadyProcessed: true, payment };
+  }
+
+  const validation = verification.validation;
   payment.status = "verified";
   payment.verifiedAt = new Date();
   payment.paymentMethod = "SSLCommerz";
   payment.gatewayDetails = {
-    valId: data.val_id || validation?.val_id || "SSL-VERIFIED",
-    bankTranId: data.bank_tran_id || validation?.bank_tran_id || payment.transactionId,
-    cardType: data.card_type || validation?.card_type || "SSLCommerz Online",
-    cardIssuer: data.card_issuer || validation?.card_issuer || "SSLCommerz Gateway",
-    storeAmount: Number(data.store_amount || validation?.store_amount || payment.amount),
+    valId: validation.val_id || data.val_id,
+    bankTranId: validation.bank_tran_id || data.bank_tran_id || payment.transactionId,
+    cardType: validation.card_type || data.card_type || "SSLCommerz Online",
+    cardIssuer: validation.card_issuer || data.card_issuer || "SSLCommerz Gateway",
+    storeAmount: Number(validation.store_amount || data.store_amount || payment.amount),
   };
 
   await payment.save();
@@ -84,9 +95,57 @@ const sslPaymentSuccess = asyncHandler(async (req, res) => {
     }
   }
 
+  return { ok: true, alreadyProcessed: false, payment };
+};
+
+// Verify payment on SSLCommerz success callback and redirect to tenant receipt
+const sslPaymentSuccess = asyncHandler(async (req, res) => {
+  const data = { ...req.query, ...req.body };
+  const clientUrl = getClientBaseUrl();
+  const result = await verifyAndSettleRentPayment({ data });
+
+  if (!result.ok) {
+    return res.redirect(`${clientUrl}/tenant/payments?ssl=error`);
+  }
+
+  const { payment } = result;
   return res.redirect(
     `${clientUrl}/tenant/payments?ssl=success&paymentId=${payment._id}&month=${encodeURIComponent(payment.month)}`,
   );
+});
+
+// Dedicated IPN handler for rent payments (JSON response, never redirects)
+const sslPaymentIpn = asyncHandler(async (req, res) => {
+  const data = { ...req.query, ...req.body };
+  const gatewayStatus = String(data.status || "").trim().toUpperCase();
+
+  if (gatewayStatus === "FAILED" || gatewayStatus === "CANCELLED") {
+    const payment = await findPaymentFromCallback(data);
+    if (!payment) {
+      return res.status(404).json({ success: false, message: "Payment record not found" });
+    }
+    if (payment.status === "pending") {
+      payment.status = "rejected";
+      await payment.save();
+      await invalidateCache("admin", "units", "payments", "tenant");
+    }
+    return res.status(200).json({ success: true, status: payment.status });
+  }
+
+  const result = await verifyAndSettleRentPayment({ data });
+  if (!result.ok) {
+    return res.status(result.statusCode || 400).json({
+      success: false,
+      message: result.reason || "Payment validation failed",
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    alreadyProcessed: Boolean(result.alreadyProcessed),
+    paymentId: result.payment._id,
+    status: result.payment.status,
+  });
 });
 
 const sslPaymentFail = asyncHandler(async (req, res) => {
@@ -116,10 +175,23 @@ const sslPaymentCancel = asyncHandler(async (req, res) => {
   return res.redirect(`${clientUrl}/tenant/payments?ssl=cancelled`);
 });
 
-// Interactive sandbox checkout page for local testing
+// Interactive sandbox checkout page strictly gated behind DEMO_MODE=true & SSL_IS_LIVE!=true
 const renderSslSandboxCheckout = asyncHandler(async (req, res) => {
-  const { tran_id = "", amount = "0", unit = "", month = "" } = req.query;
+  if (!isDemoModeEnabled()) {
+    return res.status(403).json({
+      success: false,
+      message: "Demo sandbox checkout is disabled",
+    });
+  }
+
+  const { tran_id = "", unit = "", month = "" } = req.query;
+  const payment = tran_id
+    ? await paymentSchema.findOne({ transactionId: String(tran_id).trim() }).lean()
+    : null;
+  const amount = payment ? payment.amount : Number(req.query.amount || 0);
   const baseUrl = process.env.BASE_URL || "/api/v1";
+  const valId = `DEMO-VAL-${Date.now()}`;
+  const demoSig = signDemoToken({ tranId: String(tran_id), amount, valId });
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -166,7 +238,10 @@ const renderSslSandboxCheckout = asyncHandler(async (req, res) => {
 
       <form method="POST" action="${baseUrl}/payments/subscription/success">
         <input type="hidden" name="tran_id" value="${tran_id}" />
-        <input type="hidden" name="val_id" value="SSL-VAL-${Date.now()}" />
+        <input type="hidden" name="val_id" value="${valId}" />
+        <input type="hidden" name="amount" value="${amount}" />
+        <input type="hidden" name="currency" value="BDT" />
+        <input type="hidden" name="demo_sig" value="${demoSig}" />
         <input type="hidden" name="card_type" value="bKash-SSLCommerz" />
         <input type="hidden" name="store_amount" value="${amount}" />
         <button type="submit" class="btn btn-pay">✓ Confirm & Complete Payment (৳${Number(amount).toLocaleString()})</button>
@@ -192,6 +267,7 @@ const renderSslSandboxCheckout = asyncHandler(async (req, res) => {
 
 module.exports = {
   sslPaymentSuccess,
+  sslPaymentIpn,
   sslPaymentFail,
   sslPaymentCancel,
   renderSslSandboxCheckout,

@@ -1,7 +1,9 @@
 const mongoose = require("mongoose");
+const crypto = require("node:crypto");
 const unitSchema = require("../../models/unitSchema");
 const categorySchema = require("../../models/categorySchema");
 const bookingSchema = require("../../models/bookingSchema");
+const bookingPaymentSchema = require("../../models/bookingPaymentSchema");
 const unitNightSchema = require("../../models/unitNightSchema");
 const contactMessageSchema = require("../../models/contactMessageSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
@@ -347,6 +349,22 @@ const markBookingPaid = asyncHandler(async (req, res) => {
   });
 
   await booking.save();
+
+  const method =
+    typeof req.body?.method === "string" && req.body.method.trim()
+      ? req.body.method.trim()
+      : "Cash";
+  await bookingPaymentSchema.create({
+    property: booking.property,
+    booking: booking._id,
+    tranId: `RNB-MANUAL-${booking.code}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
+    amount: booking.pricing.total,
+    currency: booking.pricing.currency || "BDT",
+    method,
+    status: "paid",
+    paidAt: now,
+  });
+
   await invalidateCache("admin", "units", "public");
 
   return res.status(200).json({
@@ -504,6 +522,19 @@ const createAdminBooking = asyncHandler(async (req, res) => {
       });
     }
     throw err;
+  }
+
+  if (paid) {
+    await bookingPaymentSchema.create({
+      property: booking.property,
+      booking: booking._id,
+      tranId: `RNB-MANUAL-${booking.code}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
+      amount: booking.pricing.total,
+      currency: booking.pricing.currency || "BDT",
+      method: "Cash",
+      status: "paid",
+      paidAt: now,
+    });
   }
 
   await invalidateCache("admin", "units", "public");
