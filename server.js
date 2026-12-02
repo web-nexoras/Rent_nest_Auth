@@ -8,6 +8,7 @@ const dbConfig = require("./configs/dbConfig");
 const { errorHandler } = require("./middlewares/errorHandler");
 const { sendMonthlyRentReminders } = require("./helpers/reminders/rentReminderService");
 const { seedDemoData } = require("./helpers/units/seedService");
+const { expireStaleBookings } = require("./helpers/booking/expireBookings");
 
 const cors = require("cors");
 const PORT = process.env.PORT || 8000;
@@ -85,6 +86,13 @@ const startServer = async () => {
     } catch (err) {
       console.error("Building unit auto-seed check failed:", err.message);
     }
+
+    // 1-minute backup timer to release expired booking holds
+    setInterval(() => {
+      expireStaleBookings().catch((error) =>
+        console.error("Booking expiry job failed:", error.message),
+      );
+    }, 60 * 1000);
 
     // Daily scheduler for due and 10th-of-month overdue rent reminders
     let lastRunDate = "";
