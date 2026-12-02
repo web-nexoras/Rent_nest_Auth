@@ -53,7 +53,7 @@ const memoryStore = new MemoryRedisStore();
 let activeClient = memoryStore;
 let isExternalRedis = false;
 
-const redisUrl = (process.env.REDIS_URL || "").trim();
+const redisUrl = process.env.NODE_ENV === "test" ? "" : (process.env.REDIS_URL || "").trim();
 
 if (redisUrl) {
   try {

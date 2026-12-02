@@ -21,7 +21,7 @@ const { calculateBookingPricing } = require("../../helpers/booking/pricing");
 const { generateBookingCode } = require("../../helpers/booking/bookingCode");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
 const { parseNumber } = require("../../helpers/numbers");
-const { getPagination } = require("../../helpers/pagination");
+const { parsePagination } = require("../../helpers/pagination");
 const { invalidateCache } = require("../../middlewares/redisCache");
 const { getBookingAnalytics } = require("../../helpers/booking/bookingStats");
 const {
@@ -52,7 +52,7 @@ const getAdminBookings = asyncHandler(async (req, res) => {
   await expireStaleBookings();
 
   const { status, paymentStatus, unitId, categoryId, search, from, to } = req.query;
-  const { page, limit, skip } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
+  const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 100 });
 
   const filter = {};
   if (status) filter.status = String(status).trim();
@@ -831,7 +831,7 @@ const getAdminCalendar = asyncHandler(async (req, res) => {
 // GET /api/v1/admin/contact-messages
 const getContactMessages = asyncHandler(async (req, res) => {
   const { status } = req.query;
-  const { page, limit, skip } = getPagination(req.query, { defaultLimit: 20, maxLimit: 100 });
+  const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 100 });
   const filter = {};
   if (status) filter.status = String(status).trim();
 

@@ -119,6 +119,10 @@ const sendEmail = async ({ email, subject, otp, resetLink, title, message, detai
 
   const htmlContent = emailTemp({ otp, resetLink, title, message, details, actionUrl, actionLabel });
 
+  if (process.env.NODE_ENV === "test" && process.env.ENABLE_TEST_EMAIL !== "true") {
+    return true;
+  }
+
   let sent = false;
   let lastError = null;
 
