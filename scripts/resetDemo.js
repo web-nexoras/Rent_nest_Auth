@@ -8,9 +8,11 @@ const bookingPaymentSchema = require("../models/bookingPaymentSchema");
 const contactMessageSchema = require("../models/contactMessageSchema");
 const unitSchema = require("../models/unitSchema");
 const { seedDemoData } = require("../helpers/units/seedService");
+const { resetSelfHealThrottle } = require("../helpers/booking/expireBookings");
 const { invalidateCache } = require("../middlewares/redisCache");
 
 async function resetDemoData() {
+  resetSelfHealThrottle();
   await Promise.all([
     unitNightSchema.deleteMany({}),
     bookingPaymentSchema.deleteMany({}),

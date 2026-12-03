@@ -2,6 +2,7 @@ const bookingSchema = require("../../../models/bookingSchema");
 const { asyncHandler } = require("../../../middlewares/asyncHandler");
 const {
   getClientBaseUrl,
+  buildBookingRedirectUrl,
   findBookingPaymentFromData,
 } = require("../../../helpers/sslcommerz/bookingPaymentService");
 
@@ -27,7 +28,9 @@ const bookingSslCancel = asyncHandler(async (req, res) => {
     }
   }
 
-  return res.redirect(`${clientUrl}/bookings/${encodeURIComponent(code)}?payment=cancelled`);
+  return res.redirect(
+    buildBookingRedirectUrl({ clientUrl, code, params: { payment: "cancelled" } }),
+  );
 });
 
 module.exports = { bookingSslCancel };

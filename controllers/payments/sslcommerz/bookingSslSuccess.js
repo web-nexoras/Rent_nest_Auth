@@ -1,6 +1,7 @@
 const { asyncHandler } = require("../../../middlewares/asyncHandler");
 const {
   getClientBaseUrl,
+  buildBookingRedirectUrl,
   processBookingPaymentSuccess,
 } = require("../../../helpers/sslcommerz/bookingPaymentService");
 
@@ -13,12 +14,25 @@ const bookingSslSuccess = asyncHandler(async (req, res) => {
   const code = result.booking?.code || data.value_b || "";
   if (!result.ok) {
     return res.redirect(
-      `${clientUrl}/bookings/${encodeURIComponent(code)}?payment=error&reason=${encodeURIComponent(result.reason || "verification_failed")}`,
+      buildBookingRedirectUrl({
+        clientUrl,
+        code,
+        params: {
+          payment: "error",
+          reason: result.reason || "verification_failed",
+        },
+      }),
     );
   }
 
   return res.redirect(
-    `${clientUrl}/bookings/${encodeURIComponent(code)}?payment=${result.outcome === "refund_due" ? "refund_due" : "success"}`,
+    buildBookingRedirectUrl({
+      clientUrl,
+      code,
+      params: {
+        payment: result.outcome === "refund_due" ? "refund_due" : "success",
+      },
+    }),
   );
 });
 

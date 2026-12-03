@@ -1,7 +1,8 @@
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { getOrInitProperty } = require("../../helpers/property/propertyService");
 const { validateStayDates } = require("../../helpers/booking/dates");
-const { getAvailableUnits } = require("../../helpers/booking/availability");
+const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
+const { getAvailableUnits, getUnitStatuses } = require("../../helpers/booking/availability");
 const { parseNumber } = require("../../helpers/numbers");
 
 // GET /api/v1/public/availability?checkIn&checkOut&guests&category&floor
@@ -21,21 +22,37 @@ const checkAvailability = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: parsedGuests.error });
   }
 
-  const result = await getAvailableUnits({
-    property,
-    checkIn: dateCheck.checkIn,
-    checkOut: dateCheck.checkOut,
-    guests: parsedGuests.value || 1,
-    categoryFilter: category,
-    floorFilter: floor,
-  });
+  const guestsCount = parsedGuests.value || 1;
+  await expireStaleBookings();
+
+  const [availableResult, statusResult] = await Promise.all([
+    getAvailableUnits({
+      property,
+      checkIn: dateCheck.checkIn,
+      checkOut: dateCheck.checkOut,
+      guests: guestsCount,
+      categoryFilter: category,
+      floorFilter: floor,
+      skipExpire: true,
+    }),
+    getUnitStatuses({
+      property,
+      checkIn: dateCheck.checkIn,
+      checkOut: dateCheck.checkOut,
+      guests: guestsCount,
+      categoryFilter: category,
+      floorFilter: floor,
+      skipExpire: true,
+    }),
+  ]);
 
   return res.status(200).json({
     success: true,
     checkIn: dateCheck.checkIn,
     checkOut: dateCheck.checkOut,
-    guests: parsedGuests.value || 1,
-    ...result,
+    guests: guestsCount,
+    ...availableResult,
+    ...statusResult,
   });
 });
 

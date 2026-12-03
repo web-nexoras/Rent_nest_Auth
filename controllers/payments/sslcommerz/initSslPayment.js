@@ -3,7 +3,7 @@ const paymentSchema = require("../../../models/paymentSchema");
 const authSchema = require("../../../models/authSchema");
 const unitSchema = require("../../../models/unitSchema");
 const { getCurrentMonth, isValidMonth } = require("../../../helpers/month");
-const { initSslSession, isDemoModeEnabled } = require("../../../helpers/sslcommerz/sslCommerzService");
+const { initSslSession, isDemoModeEnabled, getServerOrigin } = require("../../../helpers/sslcommerz/sslCommerzService");
 const { invalidateCache } = require("../../../middlewares/redisCache");
 
 // Initialize SSLCommerz payment session locked to unit.rentAmount
@@ -71,9 +71,8 @@ const initSslPayment = asyncHandler(async (req, res) => {
 
   const tranId = `RN-${unit.unitNumber.replace(/[^A-Z0-9]/gi, "")}-${month.replace("-", "")}-${Date.now().toString(36).toUpperCase()}`;
 
-  const port = process.env.PORT || 5000;
   const baseUrl = process.env.BASE_URL || "/api/v1";
-  const serverOrigin = `${req.protocol}://${req.get("host") || `localhost:${port}`}`;
+  const serverOrigin = getServerOrigin(req);
 
   const successUrl =
     process.env.SSL_SUCCESS_URL ||

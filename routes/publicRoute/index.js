@@ -9,11 +9,17 @@ const { checkAvailability } = require("../../controllers/bookings/checkAvailabil
 const { getPublicUnitCalendar } = require("../../controllers/bookings/getPublicUnitCalendar");
 const { createPublicBooking } = require("../../controllers/bookings/createPublicBooking");
 const { lookupPublicBooking } = require("../../controllers/bookings/lookupPublicBooking");
+const { getPublicBookingStatus } = require("../../controllers/bookings/getPublicBookingStatus");
 const { cancelPublicBooking } = require("../../controllers/bookings/cancelPublicBooking");
 const { getPublicBookingInvoice } = require("../../controllers/bookings/getPublicBookingInvoice");
 const { initBookingSslPayment } = require("../../controllers/payments/sslcommerz/initBookingSslPayment");
 const { submitContactMessage } = require("../../controllers/contact/submitContactMessage");
-const { publicLimiter } = require("../../middlewares/rateLimit");
+const {
+  publicLimiter,
+  bookingCreateLimiter,
+  contactLimiter,
+  guestLookupLimiter,
+} = require("../../middlewares/rateLimit");
 const { cacheGet } = require("../../middlewares/redisCache");
 
 router.use("/public", publicLimiter);
@@ -26,11 +32,12 @@ router.get("/public/categories/:slug", cacheGet("public", 60), getPublicCategory
 router.get("/public/availability", checkAvailability);
 router.get("/public/units/:id/calendar", getPublicUnitCalendar);
 router.post("/public/quote", getBookingQuote);
-router.post("/public/bookings", createPublicBooking);
-router.post("/public/bookings/lookup", lookupPublicBooking);
-router.post("/public/bookings/:code/cancel", cancelPublicBooking);
-router.post("/public/bookings/:code/pay", initBookingSslPayment);
-router.get("/public/bookings/:code/invoice", getPublicBookingInvoice);
-router.post("/public/contact", submitContactMessage);
+router.post("/public/bookings", bookingCreateLimiter, createPublicBooking);
+router.post("/public/bookings/lookup", guestLookupLimiter, lookupPublicBooking);
+router.get("/public/bookings/:code/status", guestLookupLimiter, getPublicBookingStatus);
+router.post("/public/bookings/:code/cancel", guestLookupLimiter, cancelPublicBooking);
+router.post("/public/bookings/:code/pay", guestLookupLimiter, initBookingSslPayment);
+router.get("/public/bookings/:code/invoice", guestLookupLimiter, getPublicBookingInvoice);
+router.post("/public/contact", contactLimiter, submitContactMessage);
 
 module.exports = router;

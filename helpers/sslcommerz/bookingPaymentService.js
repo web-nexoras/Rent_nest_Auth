@@ -5,14 +5,34 @@ const unitSchema = require("../../models/unitSchema");
 const unitNightSchema = require("../../models/unitNightSchema");
 const { verifySslGatewayPayload } = require("./sslCommerzService");
 const { enumerateNights } = require("../booking/dates");
-const { isDuplicateKeyError } = require("../booking/bookingUtils");
-const { sendNoticeEmail } = require("../email/mailService");
-const { sendBookingPaymentReceiptEmail } = require("../email/bookingEmails");
+const {
+  isDuplicateKeyError,
+  notifyAdminRefundDue,
+  ensureBookingNightsPresent,
+} = require("../booking/bookingUtils");
+const bookingEmails = require("../email/bookingEmails");
+const { signStatusToken } = require("../booking/statusToken");
 const { invalidateCache } = require("../../middlewares/redisCache");
 
 const getClientBaseUrl = () => {
   const first = (process.env.CLIENT_URL || "http://localhost:3000").split(",")[0].trim();
   return first || "http://localhost:3000";
+};
+
+const buildBookingRedirectUrl = ({ clientUrl, code, params = {} }) => {
+  const cleanCode = String(code || "").trim();
+  const search = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null) search.set(k, String(v));
+  }
+  if (cleanCode) {
+    try {
+      search.set("token", signStatusToken(cleanCode));
+    } catch (err) {
+      console.error("Failed to sign booking redirect status token:", err.message);
+    }
+  }
+  return `${clientUrl}/bookings/${encodeURIComponent(cleanCode)}?${search.toString()}`;
 };
 
 const findBookingPaymentFromData = async (data = {}) => {
@@ -30,7 +50,67 @@ const findBookingPaymentFromData = async (data = {}) => {
   return null;
 };
 
-// Shared idempotent settlement logic for booking success callback and IPN
+const dispatchReceiptEmail = (booking, payment) => {
+  Promise.all([
+    unitSchema.findById(booking.unit).select("unitNumber").lean(),
+    categorySchema.findById(booking.category).select("name").lean(),
+  ])
+    .then(([unitDoc, catDoc]) =>
+      bookingEmails.sendBookingPaymentReceiptEmail({
+        booking,
+        unit: unitDoc,
+        category: catDoc,
+        payment,
+      }),
+    )
+    .catch(() => {});
+};
+
+const tryReacquireNightsForExpiredBooking = async (booking) => {
+  const unit = await unitSchema.findById(booking.unit).lean();
+  const nightsList = enumerateNights(booking.checkIn, booking.checkOut);
+  if (!unit || !unit.isBookable || unit.assignedTenant || nightsList.length !== booking.nights) {
+    return false;
+  }
+
+  const existing = await unitNightSchema
+    .find({ booking: booking._id })
+    .select("date -_id")
+    .lean();
+  const existingSet = new Set(existing.map((n) => n.date));
+  const missingDates = nightsList.filter((d) => !existingSet.has(d));
+
+  if (missingDates.length === 0) {
+    return true;
+  }
+
+  const nightDocs = missingDates.map((date) => ({
+    property: booking.property,
+    unit: booking.unit,
+    date,
+    booking: booking._id,
+    kind: "booking",
+  }));
+
+  try {
+    await unitNightSchema.insertMany(nightDocs, { ordered: false });
+    return true;
+  } catch (err) {
+    if (!isDuplicateKeyError(err)) throw err;
+    // Never delete nights owned by another call/booking; only clean up our own partial inserts if count < nights
+    const currentCount = await unitNightSchema.countDocuments({ booking: booking._id });
+    if (currentCount === booking.nights) {
+      return true;
+    }
+    const insertedIds = err.insertedDocs?.map((d) => d._id) || [];
+    if (insertedIds.length > 0) {
+      await unitNightSchema.deleteMany({ _id: { $in: insertedIds }, booking: booking._id });
+    }
+    return false;
+  }
+};
+
+// Shared atomic, idempotent settlement logic for booking success callback and IPN
 const processBookingPaymentSuccess = async ({ data = {} }) => {
   const payment = await findBookingPaymentFromData(data);
   if (!payment) {
@@ -49,21 +129,11 @@ const processBookingPaymentSuccess = async ({ data = {} }) => {
   }
 
   const validation = verification.validation;
-  const booking = await bookingSchema.findById(payment.booking);
-  if (!booking) {
-    return { ok: false, statusCode: 404, reason: "Associated booking not found", payment };
-  }
-
-  if (payment.status === "paid" && ["confirmed", "checked_in", "completed"].includes(booking.status)) {
-    return { ok: true, alreadyProcessed: true, outcome: "confirmed", payment, booking };
-  }
-  if (payment.status === "refund_due" && booking.paymentStatus === "refund_due") {
-    return { ok: true, alreadyProcessed: true, outcome: "refund_due", payment, booking };
-  }
-
   const now = new Date();
+
+  // Atomically mark BookingPayment as paid only if not already paid or refund_due
   await bookingPaymentSchema.findOneAndUpdate(
-    { _id: payment._id, status: { $ne: "paid" } },
+    { _id: payment._id, status: { $nin: ["paid", "refund_due"] } },
     {
       $set: {
         status: "paid",
@@ -79,122 +149,243 @@ const processBookingPaymentSuccess = async ({ data = {} }) => {
         },
       },
     },
+    { returnDocument: "after" },
   );
 
-  let outcome = "confirmed";
+  // 1. Atomic confirmation for pending/approved bookings (sole winner sends email & pushes history)
+  const confirmedBooking = await bookingSchema.findOneAndUpdate(
+    { _id: payment.booking, status: { $in: ["pending", "approved"] } },
+    {
+      $set: {
+        status: "confirmed",
+        paymentStatus: "paid",
+        confirmedAt: now,
+        expiresAt: null,
+      },
+      $push: {
+        statusHistory: {
+          status: "confirmed",
+          note: `Online payment verified via SSLCommerz (${payment.tranId})`,
+          actor: "sslcommerz",
+          at: now,
+        },
+      },
+    },
+    { returnDocument: "after" },
+  );
 
-  if (["approved", "pending"].includes(booking.status)) {
-    booking.status = "confirmed";
-    booking.paymentStatus = "paid";
-    booking.confirmedAt = now;
-    booking.approvedAt = booking.approvedAt || now;
-    booking.expiresAt = null;
-    booking.statusHistory.push({
-      status: "confirmed",
-      note: `Online payment verified via SSLCommerz (${payment.tranId})`,
-      actor: "sslcommerz",
-      at: now,
+  if (confirmedBooking) {
+    const nightCheck = await ensureBookingNightsPresent({
+      booking: confirmedBooking,
+      paymentId: payment._id,
+      tranId: payment.tranId,
     });
-    await booking.save();
-  } else if (booking.status === "expired") {
-    const unit = await unitSchema.findById(booking.unit).lean();
-    const nightsList = enumerateNights(booking.checkIn, booking.checkOut);
-    let reacquired = false;
+    await invalidateCache("admin", "units", "public");
 
-    if (unit && unit.isBookable && !unit.assignedTenant && nightsList.length > 0) {
-      const nightDocs = nightsList.map((date) => ({
-        property: booking.property,
-        unit: booking.unit,
-        date,
-        booking: booking._id,
-        kind: "booking",
-      }));
+    const finalBooking = nightCheck.booking;
+    const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
+    const outcome = nightCheck.ok ? "confirmed" : "refund_due";
 
-      try {
-        await unitNightSchema.insertMany(nightDocs, { ordered: false });
-        reacquired = true;
-      } catch (err) {
-        if (!isDuplicateKeyError(err)) throw err;
-        await unitNightSchema.deleteMany({ booking: booking._id });
-      }
+    if (outcome === "confirmed") {
+      dispatchReceiptEmail(finalBooking, updatedPayment);
     }
+
+    return {
+      ok: true,
+      alreadyProcessed: false,
+      outcome,
+      payment: updatedPayment,
+      booking: finalBooking,
+    };
+  }
+
+  // 2. Missed pending/approved guard -> reload booking to determine state
+  const reloaded = await bookingSchema.findById(payment.booking);
+  if (!reloaded) {
+    return { ok: false, statusCode: 404, reason: "Associated booking not found", payment };
+  }
+
+  if (["confirmed", "checked_in", "completed"].includes(reloaded.status)) {
+    const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
+    return {
+      ok: true,
+      alreadyProcessed: true,
+      outcome: reloaded.paymentStatus === "refund_due" ? "refund_due" : "confirmed",
+      payment: updatedPayment,
+      booking: reloaded,
+    };
+  }
+
+  let finalBooking = reloaded;
+  let outcome = "refund_due";
+
+  if (reloaded.status === "expired") {
+    const reacquired = await tryReacquireNightsForExpiredBooking(reloaded);
 
     if (reacquired) {
-      booking.status = "confirmed";
-      booking.paymentStatus = "paid";
-      booking.confirmedAt = now;
-      booking.expiresAt = null;
-      booking.statusHistory.push({
-        status: "confirmed",
-        note: `Late payment verified (${payment.tranId}); nights were free and re-acquired`,
-        actor: "sslcommerz",
-        at: now,
-      });
-      await booking.save();
-    } else {
-      outcome = "refund_due";
-      booking.paymentStatus = "refund_due";
-      booking.statusHistory.push({
-        status: booking.status,
-        note: `Payment received (${payment.tranId}) after expiry, but nights are no longer available. Refund due.`,
-        actor: "sslcommerz",
-        at: now,
-      });
-      await booking.save();
-      await bookingPaymentSchema.updateOne({ _id: payment._id }, { $set: { status: "refund_due" } });
-
-      if (process.env.NOTIFY_EMAIL || process.env.SMTP_USER || process.env.EMAIL_USER) {
-        sendNoticeEmail({
-          subject: `Refund Required: Late Payment on Expired Booking ${booking.code}`,
-          title: "Refund Required for Expired Booking",
-          message: `Payment ${payment.tranId} (${payment.amount} BDT) arrived after booking ${booking.code} expired and the dates were no longer available.`,
-          details: {
-            "Booking Code": booking.code,
-            Guest: `${booking.guest.name} (${booking.guest.email})`,
-            Dates: `${booking.checkIn} to ${booking.checkOut}`,
-            Amount: `${payment.amount} BDT`,
-            "Transaction ID": payment.tranId,
+      const reconfirmed = await bookingSchema.findOneAndUpdate(
+        { _id: reloaded._id, status: "expired" },
+        {
+          $set: {
+            status: "confirmed",
+            paymentStatus: "paid",
+            confirmedAt: now,
+            expiresAt: null,
           },
-        }).catch(() => {});
+          $push: {
+            statusHistory: {
+              status: "confirmed",
+              note: `Late payment verified (${payment.tranId}); nights were free and re-acquired`,
+              actor: "sslcommerz",
+              at: now,
+            },
+          },
+        },
+        { returnDocument: "after" },
+      );
+
+      if (reconfirmed) {
+        const nightCheck = await ensureBookingNightsPresent({
+          booking: reconfirmed,
+          paymentId: payment._id,
+          tranId: payment.tranId,
+        });
+        await invalidateCache("admin", "units", "public");
+
+        finalBooking = nightCheck.booking;
+        outcome = nightCheck.ok ? "confirmed" : "refund_due";
+        const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
+
+        if (outcome === "confirmed") {
+          dispatchReceiptEmail(finalBooking, updatedPayment);
+        }
+
+        return {
+          ok: true,
+          alreadyProcessed: false,
+          outcome,
+          payment: updatedPayment,
+          booking: finalBooking,
+        };
+      }
+
+      // Lost expired->confirmed race to another callback
+      const afterRace = await bookingSchema.findById(reloaded._id);
+      if (afterRace && ["confirmed", "checked_in", "completed"].includes(afterRace.status)) {
+        const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
+        return {
+          ok: true,
+          alreadyProcessed: true,
+          outcome: afterRace.paymentStatus === "refund_due" ? "refund_due" : "confirmed",
+          payment: updatedPayment,
+          booking: afterRace,
+        };
       }
     }
-  } else if (["cancelled", "rejected"].includes(booking.status)) {
-    outcome = "refund_due";
-    booking.paymentStatus = "refund_due";
-    booking.statusHistory.push({
-      status: booking.status,
-      note: `Payment received (${payment.tranId}) for ${booking.status} booking. Refund due.`,
-      actor: "sslcommerz",
-      at: now,
+
+    // Reacquire failed or booking remained expired -> mark refund_due atomically
+    const markedRefund = await bookingSchema.findOneAndUpdate(
+      { _id: reloaded._id, status: "expired", paymentStatus: { $ne: "refund_due" } },
+      {
+        $set: { paymentStatus: "refund_due" },
+        $push: {
+          statusHistory: {
+            status: "expired",
+            note: `Payment received (${payment.tranId}) after expiry, but nights are no longer available. Refund due.`,
+            actor: "sslcommerz",
+            at: now,
+          },
+        },
+      },
+      { returnDocument: "after" },
+    );
+
+    await bookingPaymentSchema.updateOne(
+      { _id: payment._id },
+      { $set: { status: "refund_due" } },
+    );
+
+    if (!markedRefund) {
+      const current = await bookingSchema.findById(reloaded._id);
+      const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
+      return {
+        ok: true,
+        alreadyProcessed: current?.paymentStatus === "refund_due",
+        outcome: current?.paymentStatus === "refund_due" ? "refund_due" : "confirmed",
+        payment: updatedPayment,
+        booking: current || reloaded,
+      };
+    }
+
+    finalBooking = markedRefund;
+    notifyAdminRefundDue({
+      booking: finalBooking,
+      tranId: payment.tranId,
+      amount: payment.amount,
+      reason: `Payment ${payment.tranId} (${payment.amount} BDT) arrived after booking ${finalBooking.code} expired and the dates were no longer available.`,
     });
-    await booking.save();
-    await bookingPaymentSchema.updateOne({ _id: payment._id }, { $set: { status: "refund_due" } });
+  } else if (["cancelled", "rejected"].includes(reloaded.status)) {
+    const markedRefund = await bookingSchema.findOneAndUpdate(
+      {
+        _id: reloaded._id,
+        status: { $in: ["cancelled", "rejected"] },
+        paymentStatus: { $ne: "refund_due" },
+      },
+      {
+        $set: { paymentStatus: "refund_due" },
+        $push: {
+          statusHistory: {
+            status: reloaded.status,
+            note: `Payment received (${payment.tranId}) for ${reloaded.status} booking. Refund due.`,
+            actor: "sslcommerz",
+            at: now,
+          },
+        },
+      },
+      { returnDocument: "after" },
+    );
+
+    await bookingPaymentSchema.updateOne(
+      { _id: payment._id },
+      { $set: { status: "refund_due" } },
+    );
+
+    if (!markedRefund) {
+      const current = await bookingSchema.findById(reloaded._id);
+      const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
+      return {
+        ok: true,
+        alreadyProcessed: true,
+        outcome: "refund_due",
+        payment: updatedPayment,
+        booking: current || reloaded,
+      };
+    }
+
+    finalBooking = markedRefund;
+    notifyAdminRefundDue({
+      booking: finalBooking,
+      tranId: payment.tranId,
+      amount: payment.amount,
+      reason: `Payment ${payment.tranId} received for ${finalBooking.status} booking ${finalBooking.code}. Refund due.`,
+    });
   }
 
   await invalidateCache("admin", "units", "public");
-
   const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
-  if (outcome === "confirmed") {
-    Promise.all([
-      unitSchema.findById(booking.unit).select("unitNumber").lean(),
-      categorySchema.findById(booking.category).select("name").lean(),
-    ])
-      .then(([unitDoc, catDoc]) =>
-        sendBookingPaymentReceiptEmail({
-          booking,
-          unit: unitDoc,
-          category: catDoc,
-          payment: updatedPayment,
-        }),
-      )
-      .catch(() => {});
-  }
 
-  return { ok: true, alreadyProcessed: false, outcome, payment: updatedPayment, booking };
+  return {
+    ok: true,
+    alreadyProcessed: false,
+    outcome,
+    payment: updatedPayment,
+    booking: finalBooking,
+  };
 };
 
 module.exports = {
   getClientBaseUrl,
+  buildBookingRedirectUrl,
   findBookingPaymentFromData,
   processBookingPaymentSuccess,
 };

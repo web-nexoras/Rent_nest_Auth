@@ -2,7 +2,7 @@ const crypto = require("node:crypto");
 const bookingSchema = require("../../../models/bookingSchema");
 const bookingPaymentSchema = require("../../../models/bookingPaymentSchema");
 const { asyncHandler } = require("../../../middlewares/asyncHandler");
-const { isDemoModeEnabled, initSslSession } = require("../../../helpers/sslcommerz/sslCommerzService");
+const { isDemoModeEnabled, initSslSession, getServerOrigin } = require("../../../helpers/sslcommerz/sslCommerzService");
 const { expireStaleBookings } = require("../../../helpers/booking/expireBookings");
 
 // POST /api/v1/public/bookings/:code/pay
@@ -63,9 +63,8 @@ const initBookingSslPayment = asyncHandler(async (req, res) => {
     await booking.save();
   }
 
-  const port = process.env.PORT || 5000;
   const baseUrl = process.env.BASE_URL || "/api/v1";
-  const serverOrigin = `${req.protocol}://${req.get("host") || `localhost:${port}`}`;
+  const serverOrigin = getServerOrigin(req);
 
   const sslPayload = {
     total_amount: amount,

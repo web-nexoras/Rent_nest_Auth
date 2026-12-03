@@ -30,7 +30,7 @@ const bookingSwaggerPaths = {
   "/public/availability": {
     get: {
       tags: ["Public Booking"],
-      summary: "Search live available units for checkIn/checkOut dates (no cache)",
+      summary: "Search live unit availability, full unitStatuses grid, and per-category statusCounts (no cache)",
       parameters: [
         { name: "checkIn", in: "query", required: true, schema: { type: "string", example: "2027-01-10" } },
         { name: "checkOut", in: "query", required: true, schema: { type: "string", example: "2027-01-13" } },
@@ -38,7 +38,11 @@ const bookingSwaggerPaths = {
         { name: "category", in: "query", schema: { type: "string" } },
         { name: "floor", in: "query", schema: { type: "string" } },
       ],
-      responses: { 200: { description: "Available units and calculated quotes" } },
+      responses: {
+        200: {
+          description: "Available units, calculated quotes, unitStatuses[] grid across all active-category units, and per-category statusCounts { available, held, booked, unavailable, total }",
+        },
+      },
     },
   },
   "/public/units/{id}/calendar": {
@@ -91,6 +95,17 @@ const bookingSwaggerPaths = {
       tags: ["Public Booking"],
       summary: "Look up booking by code + guest email or phone",
       responses: { 200: { description: "Booking details" }, 404: { description: "Not found or mismatch" } },
+    },
+  },
+  "/public/bookings/{code}/status": {
+    get: {
+      tags: ["Public Booking"],
+      summary: "Fetch sanitized booking status and payment summary using a signed status token",
+      parameters: [
+        { name: "code", in: "path", required: true, schema: { type: "string" } },
+        { name: "token", in: "query", required: true, schema: { type: "string" } },
+      ],
+      responses: { 200: { description: "Booking details and payments summary" }, 404: { description: "Not found or invalid token" } },
     },
   },
   "/public/bookings/{code}/cancel": {

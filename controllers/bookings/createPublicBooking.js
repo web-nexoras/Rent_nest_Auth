@@ -9,6 +9,7 @@ const { validateStayDates, enumerateNights } = require("../../helpers/booking/da
 const { calculateBookingPricing } = require("../../helpers/booking/pricing");
 const { generateBookingCode } = require("../../helpers/booking/bookingCode");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
+const { signStatusToken } = require("../../helpers/booking/statusToken");
 const { isDuplicateKeyError, sanitizeBookingForGuest } = require("../../helpers/booking/bookingUtils");
 const { parseNumber } = require("../../helpers/numbers");
 const { invalidateCache } = require("../../middlewares/redisCache");
@@ -21,6 +22,10 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // POST /api/v1/public/bookings
 const createPublicBooking = asyncHandler(async (req, res) => {
+  if (typeof req.body?.website === "string" && req.body.website.length > 0) {
+    return res.status(400).json({ success: false, message: "Invalid request" });
+  }
+
   const {
     unitId,
     checkIn,
@@ -97,6 +102,68 @@ const createPublicBooking = asyncHandler(async (req, res) => {
   }
 
   await expireStaleBookings();
+
+  // Idempotency: return existing active (pending/approved, not expired) booking for same email+unit+checkIn+checkOut
+  const existingActive = await bookingSchema
+    .findOne({
+      unit: unit._id,
+      "guest.email": guestEmail,
+      checkIn: dateCheck.checkIn,
+      checkOut: dateCheck.checkOut,
+      status: { $in: ["pending", "approved"] },
+      $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+    })
+    .lean();
+
+  if (existingActive) {
+    return res.status(200).json({
+      success: true,
+      message:
+        existingActive.status === "approved"
+          ? "Booking approved. Please complete payment before the hold expires."
+          : "Booking request submitted. Awaiting admin approval.",
+      statusToken: signStatusToken(existingActive.code),
+      booking: sanitizeBookingForGuest({
+        ...existingActive,
+        unit: {
+          _id: unit._id,
+          unitNumber: unit.unitNumber,
+          floor: unit.floor,
+          view: unit.view,
+        },
+        category: {
+          _id: category._id,
+          name: category.name,
+          slug: category.slug,
+        },
+      }),
+    });
+  }
+
+  // Cap active holds per guest email or phone (last 10 digits)
+  const maxHoldsRaw = Number(process.env.MAX_ACTIVE_HOLDS_PER_CONTACT || 2);
+  const maxActiveHolds = Number.isFinite(maxHoldsRaw) && maxHoldsRaw > 0 ? maxHoldsRaw : 2;
+  const phoneDigits = guestPhone.replace(/\D/g, "");
+  const last10 = phoneDigits.slice(-10);
+
+  const contactOr = [{ "guest.email": guestEmail }];
+  if (last10.length > 0) {
+    const pattern = `${last10.split("").join("\\D*")}$`;
+    contactOr.push({ "guest.phone": { $regex: pattern } });
+  }
+
+  const activeHoldCount = await bookingSchema.countDocuments({
+    status: { $in: ["pending", "approved"] },
+    expiresAt: { $gt: new Date() },
+    $or: contactOr,
+  });
+
+  if (activeHoldCount >= maxActiveHolds) {
+    return res.status(429).json({
+      success: false,
+      message: `Maximum active booking holds (${maxActiveHolds}) reached for this email or phone. Complete or cancel an existing booking first.`,
+    });
+  }
 
   const pricing = calculateBookingPricing({
     category,
@@ -197,11 +264,14 @@ const createPublicBooking = asyncHandler(async (req, res) => {
     sendBookingSubmittedEmails({ booking, unit, category, property }).catch(() => {});
   }
 
+  const statusToken = signStatusToken(booking.code);
+
   return res.status(201).json({
     success: true,
     message: isInstant
       ? "Booking approved. Please complete payment before the hold expires."
       : "Booking request submitted. Awaiting admin approval.",
+    statusToken,
     booking: sanitizeBookingForGuest({
       ...booking.toObject(),
       unit: {

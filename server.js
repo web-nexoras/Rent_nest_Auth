@@ -26,28 +26,30 @@ if (process.env.NODE_ENV === "production") {
   app.set("trust proxy", 1);
 }
 
-const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:3000")
-  .split(",")
-  .map((origin) => {
-    try {
-      return new URL(origin.trim()).origin;
-    } catch {
-      return origin.trim().replace(/\/$/, "");
-    }
-  })
-  .filter(Boolean);
+const getAllowedOrigins = () => {
+  const defaultOrigin = process.env.NODE_ENV === "production" ? "" : "http://localhost:3000";
+  return (process.env.CLIENT_URL || defaultOrigin)
+    .split(",")
+    .map((origin) => {
+      try {
+        return new URL(origin.trim()).origin;
+      } catch {
+        return origin.trim().replace(/\/$/, "");
+      }
+    })
+    .filter(Boolean);
+};
 
 const isAllowedOrigin = (origin) => {
-  if (allowedOrigins.includes(origin)) return true;
-
-  // Allow local frontend dev servers on their usual ports and preview builds
-  // deployed under this Vercel project; production origins remain explicit above.
   try {
     const url = new URL(origin);
-    if (["localhost", "127.0.0.1"].includes(url.hostname)) return true;
+    if (["localhost", "127.0.0.1"].includes(url.hostname)) {
+      return process.env.NODE_ENV !== "production";
+    }
+    if (getAllowedOrigins().includes(origin)) return true;
     return /^rent-nest(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(url.hostname);
   } catch {
-    return false;
+    return getAllowedOrigins().includes(origin);
   }
 };
 
@@ -73,18 +75,29 @@ app.use(router);
 app.use(errorHandler);
 
 const startServer = async () => {
+  if (String(process.env.DEMO_MODE).toLowerCase() === "true") {
+    console.warn(
+      "\n⚠️  [SECURITY WARNING] DEMO_MODE=true is enabled! Demo sandbox payments and demo seeding are active. Never enable DEMO_MODE=true in real production.\n",
+    );
+  }
+
   const connected = await dbConfig();
   if (connected) {
-    // Auto-seed default property, 4 categories, and 48 building units (A-101 to L-1204)
-    try {
-      const seeded = await seedDemoData();
-      if (seeded.createdCount > 0 || seeded.updatedCount > 0) {
-        console.log(
-          `Seeded property "${seeded.property.name}", ${seeded.categories.length} categories, ${seeded.totalUnits} units (created: ${seeded.createdCount}, upgraded: ${seeded.updatedCount})`,
-        );
+    const shouldAutoSeed =
+      String(process.env.AUTO_SEED).toLowerCase() === "true" ||
+      String(process.env.DEMO_MODE).toLowerCase() === "true";
+
+    if (shouldAutoSeed) {
+      try {
+        const seeded = await seedDemoData();
+        if (seeded.createdCount > 0 || seeded.updatedCount > 0) {
+          console.log(
+            `Seeded property "${seeded.property.name}", ${seeded.categories.length} categories, ${seeded.totalUnits} units (created: ${seeded.createdCount}, upgraded: ${seeded.updatedCount})`,
+          );
+        }
+      } catch (err) {
+        console.error("Building unit auto-seed check failed:", err.message);
       }
-    } catch (err) {
-      console.error("Building unit auto-seed check failed:", err.message);
     }
 
     // 1-minute backup timer to release expired booking holds

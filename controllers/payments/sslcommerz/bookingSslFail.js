@@ -2,6 +2,7 @@ const bookingSchema = require("../../../models/bookingSchema");
 const { asyncHandler } = require("../../../middlewares/asyncHandler");
 const {
   getClientBaseUrl,
+  buildBookingRedirectUrl,
   findBookingPaymentFromData,
 } = require("../../../helpers/sslcommerz/bookingPaymentService");
 
@@ -27,7 +28,9 @@ const bookingSslFail = asyncHandler(async (req, res) => {
     }
   }
 
-  return res.redirect(`${clientUrl}/bookings/${encodeURIComponent(code)}?payment=failed`);
+  return res.redirect(
+    buildBookingRedirectUrl({ clientUrl, code, params: { payment: "failed" } }),
+  );
 });
 
 module.exports = { bookingSslFail };

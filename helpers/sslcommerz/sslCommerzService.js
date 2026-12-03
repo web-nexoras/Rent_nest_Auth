@@ -20,7 +20,20 @@ const getStoreCredentials = () => {
   return { store_id, store_passwd };
 };
 
-const getDemoSecret = () => process.env.JWT_SEC || "rent-nest-demo-sandbox-key";
+const getDemoSecret = () => {
+  const secret = (process.env.JWT_SEC || "").trim();
+  if (!secret) {
+    throw new Error("JWT_SEC is not configured");
+  }
+  return secret;
+};
+
+const getServerOrigin = (req) => {
+  const configured = (process.env.PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  const port = process.env.PORT || 5000;
+  return `${req.protocol}://${req.get("host") || `localhost:${port}`}`;
+};
 
 const signDemoToken = ({ tranId, amount, valId }) =>
   crypto
@@ -180,6 +193,7 @@ module.exports = {
   isDemoModeEnabled,
   getSslBaseUrl,
   getStoreCredentials,
+  getServerOrigin,
   signDemoToken,
   verifyDemoToken,
   initSslSession,

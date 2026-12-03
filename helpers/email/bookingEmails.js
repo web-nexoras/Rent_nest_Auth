@@ -1,8 +1,24 @@
-const { sendNoticeEmail } = require("./mailService");
+const mailService = require("./mailService");
+const { signStatusToken } = require("../booking/statusToken");
 
 const getClientBaseUrl = () => {
   const first = (process.env.CLIENT_URL || "http://localhost:3000").split(",")[0].trim();
   return first || "http://localhost:3000";
+};
+
+const buildBookingEmailUrl = (code, extraParams = {}) => {
+  const clientUrl = getClientBaseUrl();
+  const search = new URLSearchParams();
+  for (const [k, v] of Object.entries(extraParams)) {
+    if (v !== undefined && v !== null) search.set(k, String(v));
+  }
+  try {
+    search.set("token", signStatusToken(code));
+  } catch (err) {
+    console.error("Failed to sign booking email token:", err.message);
+  }
+  const qs = search.toString();
+  return `${clientUrl}/bookings/${encodeURIComponent(code)}${qs ? `?${qs}` : ""}`;
 };
 
 const getAdminNotifyEmail = (property) =>
@@ -18,11 +34,10 @@ const formatMoney = (amount, currency = "BDT") =>
   `${Number(amount || 0).toLocaleString()} ${currency}`;
 
 const sendBookingSubmittedEmails = async ({ booking, unit, category, property }) => {
-  const clientUrl = getClientBaseUrl();
-  const lookupUrl = `${clientUrl}/bookings/${encodeURIComponent(booking.code)}`;
+  const lookupUrl = buildBookingEmailUrl(booking.code);
 
   if (booking.guest?.email) {
-    await sendNoticeEmail({
+    await mailService.sendNoticeEmail({
       email: booking.guest.email,
       subject: `Booking Request Received — ${booking.code}`,
       title: "Booking Request Received",
@@ -44,7 +59,7 @@ const sendBookingSubmittedEmails = async ({ booking, unit, category, property })
 
   const adminEmail = getAdminNotifyEmail(property);
   if (adminEmail) {
-    await sendNoticeEmail({
+    await mailService.sendNoticeEmail({
       email: adminEmail,
       subject: `New Booking Request: ${booking.code} (${unit?.unitNumber || "Unit"})`,
       title: "New Guest Booking Request",
@@ -63,10 +78,9 @@ const sendBookingSubmittedEmails = async ({ booking, unit, category, property })
 
 const sendBookingApprovedEmail = async ({ booking, unit, category, property }) => {
   if (!booking.guest?.email) return;
-  const clientUrl = getClientBaseUrl();
-  const paymentLink = `${clientUrl}/bookings/${encodeURIComponent(booking.code)}?pay=1`;
+  const paymentLink = buildBookingEmailUrl(booking.code, { pay: 1 });
 
-  await sendNoticeEmail({
+  await mailService.sendNoticeEmail({
     email: booking.guest.email,
     subject: `Booking Approved — Pay Now (${booking.code})`,
     title: "Your Booking Is Approved!",
@@ -87,7 +101,7 @@ const sendBookingApprovedEmail = async ({ booking, unit, category, property }) =
 
 const sendBookingRejectedEmail = async ({ booking, unit, reason = "" }) => {
   if (!booking.guest?.email) return;
-  await sendNoticeEmail({
+  await mailService.sendNoticeEmail({
     email: booking.guest.email,
     subject: `Booking Update — ${booking.code} Declined`,
     title: "Booking Request Declined",
@@ -103,10 +117,9 @@ const sendBookingRejectedEmail = async ({ booking, unit, reason = "" }) => {
 
 const sendBookingPaymentReceiptEmail = async ({ booking, unit, category, payment }) => {
   if (!booking.guest?.email) return;
-  const clientUrl = getClientBaseUrl();
-  const receiptUrl = `${clientUrl}/bookings/${encodeURIComponent(booking.code)}`;
+  const receiptUrl = buildBookingEmailUrl(booking.code);
 
-  await sendNoticeEmail({
+  await mailService.sendNoticeEmail({
     email: booking.guest.email,
     subject: `Booking Confirmed & Receipt — ${booking.code}`,
     title: "Booking Confirmed & Payment Receipt",
@@ -132,7 +145,7 @@ const sendBookingPaymentReceiptEmail = async ({ booking, unit, category, payment
 const sendBookingCancelledOrExpiredEmail = async ({ booking, unit, kind = "cancelled" }) => {
   if (!booking.guest?.email) return;
   const isExpired = kind === "expired";
-  await sendNoticeEmail({
+  await mailService.sendNoticeEmail({
     email: booking.guest.email,
     subject: isExpired
       ? `Booking Hold Expired — ${booking.code}`

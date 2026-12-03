@@ -1,4 +1,4 @@
-const { describe, it, before, after, beforeEach } = require("node:test");
+const { describe, it, before, after, beforeEach, mock } = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
@@ -11,6 +11,10 @@ process.env.SSL_IS_LIVE = "false";
 process.env.SSL_STORE_ID = "test_store";
 process.env.SSL_STORE_PASSWORD = "test_password";
 process.env.PUBLIC_RATE_LIMIT_PER_MIN = "500";
+process.env.BOOKING_CREATE_LIMIT_PER_HOUR = "500";
+process.env.CONTACT_LIMIT_PER_HOUR = "500";
+process.env.GUEST_LOOKUP_LIMIT_PER_15MIN = "500";
+process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
 // Ensure tests do not attempt external SMTP/Brevo network calls
 delete process.env.SMTP_USER;
 delete process.env.SMTP_PASS;
@@ -22,10 +26,17 @@ delete process.env.RESEND_API_KEY;
 const { app } = require("../server");
 const { seedDemoData } = require("../helpers/units/seedService");
 const { resetDemoData } = require("../scripts/resetDemo");
-const { expireStaleBookings } = require("../helpers/booking/expireBookings");
+const {
+  expireStaleBookings,
+  healOrphanBookingNights,
+  resetSelfHealThrottle,
+} = require("../helpers/booking/expireBookings");
 const { calculateBookingPricing } = require("../helpers/booking/pricing");
 const { addDays, getTodayInTimezone } = require("../helpers/booking/dates");
+const { signStatusToken, verifyStatusToken } = require("../helpers/booking/statusToken");
 const { signDemoToken } = require("../helpers/sslcommerz/sslCommerzService");
+const { processBookingPaymentSuccess } = require("../helpers/sslcommerz/bookingPaymentService");
+const bookingEmails = require("../helpers/email/bookingEmails");
 const { invalidateCache } = require("../middlewares/redisCache");
 
 const authSchema = require("../models/authSchema");
@@ -135,9 +146,19 @@ describe("Rent Nest Booking System Integration Tests", () => {
   });
 
   beforeEach(async () => {
+    process.env.NODE_ENV = "test";
     process.env.DEMO_MODE = "true";
     process.env.SSL_IS_LIVE = "false";
     process.env.PUBLIC_RATE_LIMIT_PER_MIN = "500";
+    process.env.BOOKING_CREATE_LIMIT_PER_HOUR = "500";
+    process.env.CONTACT_LIMIT_PER_HOUR = "500";
+    process.env.GUEST_LOOKUP_LIMIT_PER_15MIN = "500";
+    process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
+    delete process.env.PUBLIC_API_URL;
+process.env.BOOKING_CREATE_LIMIT_PER_HOUR = "500";
+process.env.CONTACT_LIMIT_PER_HOUR = "500";
+process.env.GUEST_LOOKUP_LIMIT_PER_15MIN = "500";
+process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
     await propertySchema.updateOne({}, { $set: { approvalMode: "manual" } });
     await unitSchema.updateMany({}, { $set: { assignedTenant: null, status: "vacant", isBookable: true } });
     await resetDemoData();
@@ -763,5 +784,583 @@ describe("Rent Nest Booking System Integration Tests", () => {
     assert.equal(dashRes.status, 200);
     assert.ok(dashRes.json.bookingStats);
     assert.equal(dashRes.json.bookingStats.totalBookings, 1);
+  });
+
+  it("11. Abuse protection & B11a hygiene: honeypot, active hold cap, booking-create limiter, demoMode, CORS in prod", async () => {
+    // 11a. getPublicProperty includes demoMode matching DEMO_MODE
+    const propDemoTrue = await api("/public/property");
+    assert.equal(propDemoTrue.status, 200);
+    assert.equal(propDemoTrue.json.demoMode, true);
+
+    process.env.DEMO_MODE = "false";
+    await invalidateCache("*");
+    const propDemoFalse = await api("/public/property");
+    assert.equal(propDemoFalse.status, 200);
+    assert.equal(propDemoFalse.json.demoMode, false);
+    process.env.DEMO_MODE = "true";
+
+    // 11b. Honeypot rejects non-empty website field with 400
+    const honeypotRes = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: demoUnits[11]._id,
+        checkIn: futureDate(50),
+        checkOut: futureDate(52),
+        adults: 1,
+        website: "https://spam-bot.example.com",
+        guest: { name: "Bot Guest", email: "bot@example.com", phone: "01711119001" },
+      },
+    });
+    assert.equal(honeypotRes.status, 400);
+    assert.deepEqual(honeypotRes.json, { success: false, message: "Invalid request" });
+
+    // 11c. Active hold cap: 3rd active hold for same phone (last 10 digits) or same email returns 429
+    const h1 = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: demoUnits[11]._id,
+        checkIn: futureDate(50),
+        checkOut: futureDate(52),
+        adults: 1,
+        guest: { name: "Hold Tester", email: "holdcap@example.com", phone: "+8801711119002" },
+      },
+    });
+    assert.equal(h1.status, 201);
+
+    const h2 = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: demoUnits[12]._id,
+        checkIn: futureDate(50),
+        checkOut: futureDate(52),
+        adults: 1,
+        guest: { name: "Hold Tester", email: "other-email@example.com", phone: "01711119002" },
+      },
+    });
+    assert.equal(h2.status, 201);
+
+    // 3rd hold matching phone (last 10 digits) -> 429
+    const h3Phone = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: demoUnits[13]._id,
+        checkIn: futureDate(50),
+        checkOut: futureDate(52),
+        adults: 1,
+        guest: { name: "Hold Tester", email: "third-email@example.com", phone: "01711119002" },
+      },
+    });
+    assert.equal(h3Phone.status, 429);
+
+    // 2nd hold for holdcap@example.com (different phone) succeeds, 3rd for same email -> 429
+    const h2Email = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: demoUnits[15]._id,
+        checkIn: futureDate(50),
+        checkOut: futureDate(52),
+        adults: 1,
+        guest: { name: "Hold Tester", email: "holdcap@example.com", phone: "01799998888" },
+      },
+    });
+    assert.equal(h2Email.status, 201);
+
+    const h3Email = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: demoUnits[16]._id,
+        checkIn: futureDate(50),
+        checkOut: futureDate(52),
+        adults: 1,
+        guest: { name: "Hold Tester", email: "holdcap@example.com", phone: "01799997777" },
+      },
+    });
+    assert.equal(h3Email.status, 429);
+
+    // 11d. CORS rejects localhost in production
+    const prevEnv = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "production";
+      const corsBlocked = await api("/public/property", {
+        headers: { Origin: "http://localhost:3000" },
+      });
+      assert.equal(corsBlocked.status, 403);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+
+    // 11e. signDemoToken throws when JWT_SEC is missing (no hardcoded fallback)
+    const prevJwt = process.env.JWT_SEC;
+    try {
+      delete process.env.JWT_SEC;
+      assert.throws(() => signDemoToken({ tranId: "T1", amount: 100, valId: "V1" }), /JWT_SEC/);
+    } finally {
+      process.env.JWT_SEC = prevJwt;
+    }
+
+    // 11f. PUBLIC_API_URL overrides SSL gateway/sandbox origin
+    process.env.PUBLIC_API_URL = "https://api.rentnest.example.com";
+    await api(`/admin/bookings/${h1.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
+    const payUrlRes = await api(`/public/bookings/${h1.json.booking.code}/pay`, { method: "POST" });
+    assert.equal(payUrlRes.status, 200);
+    assert.ok(payUrlRes.json.gatewayUrl.startsWith("https://api.rentnest.example.com/"));
+    delete process.env.PUBLIC_API_URL;
+
+    // 11g. bookingCreateLimiter returns 429 when BOOKING_CREATE_LIMIT_PER_HOUR is set low
+    process.env.BOOKING_CREATE_LIMIT_PER_HOUR = "2";
+    const rateLimitedCreate = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: demoUnits[14]._id,
+        checkIn: futureDate(55),
+        checkOut: futureDate(57),
+        adults: 1,
+        guest: { name: "Rate Guest", email: "rate@example.com", phone: "01711119009" },
+      },
+    });
+    assert.equal(rateLimitedCreate.status, 429);
+  });
+
+  it("12. Unit status grid (B11b-1): returns all 4 statuses, tenant/capacity reasons, counts, and zero PII", async () => {
+    const checkIn = futureDate(60);
+    const checkOut = futureDate(63);
+
+    // Pick 4 Corner Family Suite units (maxGuests=6) + 1 Compact Urban Studio (maxGuests=3)
+    const cornerCat = demoCategories.find((c) => c.slug === "corner-family-suite");
+    const studioCat = demoCategories.find((c) => c.slug === "compact-urban-studio");
+    const cornerUnits = demoUnits.filter((u) => String(u.category) === String(cornerCat._id));
+    const studioUnits = demoUnits.filter((u) => String(u.category) === String(studioCat._id));
+
+    const heldUnit = cornerUnits[0];
+    const bookedUnit = cornerUnits[1];
+    const blockedUnit = cornerUnits[2];
+    const tenantUnit = cornerUnits[3];
+    const availableUnit = cornerUnits[4];
+
+    // Held (pending) booking
+    const bHeld = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: heldUnit._id,
+        checkIn,
+        checkOut,
+        adults: 2,
+        guest: { name: "Secret Held Guest", email: "held-pii@example.com", phone: "01712340001" },
+      },
+    });
+    assert.equal(bHeld.status, 201);
+
+    // Booked (confirmed) booking
+    const bBooked = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: bookedUnit._id,
+        checkIn,
+        checkOut,
+        adults: 2,
+        guest: { name: "Secret Booked Guest", email: "booked-pii@example.com", phone: "01712340002" },
+      },
+    });
+    assert.equal(bBooked.status, 201);
+    const markPaidRes = await api(`/admin/bookings/${bBooked.json.booking._id}/mark-paid`, {
+      method: "PATCH",
+      cookie: adminCookie,
+    });
+    assert.equal(markPaidRes.status, 200);
+
+    // Maintenance block
+    const blkRes = await api("/admin/blocks", {
+      method: "POST",
+      cookie: adminCookie,
+      body: { unitId: blockedUnit._id, checkIn, checkOut, reason: "Plumbing" },
+    });
+    assert.equal(blkRes.status, 201);
+
+    // Tenant-occupied unit
+    const tenantUser = await authSchema.findOne({ role: "tenant" });
+    await unitSchema.updateOne(
+      { _id: tenantUnit._id },
+      { $set: { assignedTenant: tenantUser._id, status: "occupied" } },
+    );
+
+    // Query with guests=4 so Compact Urban Studio (maxGuests=3) is unavailable due to capacity
+    const availRes = await api(`/public/availability?checkIn=${checkIn}&checkOut=${checkOut}&guests=4`);
+    assert.equal(availRes.status, 200);
+
+    const { unitStatuses, statusCounts } = availRes.json;
+    assert.equal(unitStatuses.length, 48);
+
+    const findStatus = (id) => unitStatuses.find((u) => String(u.unitId) === String(id));
+    assert.equal(findStatus(heldUnit._id).status, "held");
+    assert.equal(findStatus(heldUnit._id).pricing, null);
+    assert.equal(findStatus(bookedUnit._id).status, "booked");
+    assert.equal(findStatus(bookedUnit._id).pricing, null);
+    assert.equal(findStatus(blockedUnit._id).status, "unavailable");
+    assert.equal(findStatus(blockedUnit._id).reason, "maintenance_block");
+    assert.equal(findStatus(blockedUnit._id).pricing, null);
+    assert.equal(findStatus(tenantUnit._id).status, "unavailable");
+    assert.equal(findStatus(tenantUnit._id).reason, "occupied_by_tenant");
+    assert.equal(findStatus(tenantUnit._id).pricing, null);
+    assert.equal(findStatus(availableUnit._id).status, "available");
+    assert.ok(findStatus(availableUnit._id).pricing?.total > 0);
+    assert.equal(findStatus(studioUnits[0]._id).status, "unavailable");
+    assert.equal(findStatus(studioUnits[0]._id).reason, "capacity");
+
+    // Counts per category sum to total
+    for (const cat of demoCategories) {
+      const counts = statusCounts[cat.slug];
+      assert.ok(counts, `Missing statusCounts for ${cat.slug}`);
+      assert.equal(
+        counts.available + counts.held + counts.booked + counts.unavailable,
+        counts.total,
+      );
+      assert.equal(counts.total, 12);
+    }
+
+    // Zero PII / booking IDs in unitStatuses
+    const serialized = JSON.stringify(unitStatuses);
+    assert.equal(serialized.includes("Secret Held Guest"), false);
+    assert.equal(serialized.includes("held-pii@example.com"), false);
+    assert.equal(serialized.includes(bHeld.json.booking._id), false);
+    assert.equal(serialized.includes(bBooked.json.booking._id), false);
+    for (const item of unitStatuses) {
+      assert.equal(item.guest, undefined);
+      assert.equal(item.booking, undefined);
+      assert.equal(item.bookingId, undefined);
+    }
+  });
+
+  it("13. Signed status token (B11b-2): validation, redirects, create response & status endpoint", async () => {
+    // 13a. Unit checks for signStatusToken & verifyStatusToken
+    const tok = signStatusToken("RN-ABC123");
+    assert.equal(verifyStatusToken("RN-ABC123", tok), true);
+    assert.equal(verifyStatusToken("rn-abc123", tok), true);
+    assert.equal(verifyStatusToken("RN-OTHER", tok), false);
+    assert.equal(verifyStatusToken("RN-ABC123", `${tok}tampered`), false);
+    assert.equal(verifyStatusToken("RN-ABC123", "not-a-valid-token"), false);
+
+    const expiredTok = signStatusToken("RN-ABC123", -1);
+    assert.equal(verifyStatusToken("RN-ABC123", expiredTok), false);
+
+    // 13b. createPublicBooking returns statusToken & status endpoint works with it
+    const unit = demoUnits[17];
+    const bRes = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: unit._id,
+        checkIn: futureDate(70),
+        checkOut: futureDate(72),
+        adults: 2,
+        guest: { name: "Token Guest", email: "token@example.com", phone: "01711119991" },
+      },
+    });
+    assert.equal(bRes.status, 201);
+    assert.ok(bRes.json.statusToken);
+    const { code } = bRes.json.booking;
+
+    const statusOk = await api(`/public/bookings/${code}/status?token=${encodeURIComponent(bRes.json.statusToken)}`);
+    assert.equal(statusOk.status, 200);
+    assert.equal(statusOk.headers.get("cache-control"), "no-store");
+    assert.equal(statusOk.json.booking.code, code);
+    assert.ok(Array.isArray(statusOk.json.payments));
+
+    // Missing / invalid / wrong-code token returns generic 404 matching lookup
+    const missingTok = await api(`/public/bookings/${code}/status`);
+    const badTok = await api(`/public/bookings/${code}/status?token=invalid.token`);
+    const wrongCodeTok = await api(`/public/bookings/${code}/status?token=${encodeURIComponent(signStatusToken("RN-WRONG1"))}`);
+    assert.equal(missingTok.status, 404);
+    assert.equal(badTok.status, 404);
+    assert.equal(wrongCodeTok.status, 404);
+    assert.equal(missingTok.json.message, "Booking not found or contact details do not match");
+
+    // 13c. Success, fail, and cancel redirects append working &token=...
+    await api(`/admin/bookings/${bRes.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
+    const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+    assert.equal(payInit.status, 200);
+
+    const failRedir = await api("/payments/booking/fail", {
+      method: "POST",
+      body: { tran_id: payInit.json.tranId },
+    });
+    assert.equal(failRedir.status, 302);
+    const failLoc = new URL(failRedir.headers.get("location"));
+    assert.equal(failLoc.pathname, `/bookings/${code}`);
+    assert.equal(failLoc.searchParams.get("payment"), "failed");
+    assert.ok(failLoc.searchParams.get("token"));
+
+    const payInit2 = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+    const cancelRedir = await api("/payments/booking/cancel", {
+      method: "POST",
+      body: { tran_id: payInit2.json.tranId },
+    });
+    assert.equal(cancelRedir.status, 302);
+    const cancelLoc = new URL(cancelRedir.headers.get("location"));
+    assert.equal(cancelLoc.pathname, `/bookings/${code}`);
+    assert.equal(cancelLoc.searchParams.get("payment"), "cancelled");
+    assert.ok(cancelLoc.searchParams.get("token"));
+
+    const payInit3 = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+    const sandboxHtml = await api(`/payments/booking/sandbox-checkout?tran_id=${payInit3.json.tranId}`);
+    const valId = sandboxHtml.text.match(/name="val_id" value="([^"]+)"/)[1];
+    const demoSig = sandboxHtml.text.match(/name="demo_sig" value="([^"]+)"/)[1];
+
+    const successRedir = await api("/payments/booking/success", {
+      method: "POST",
+      body: {
+        tran_id: payInit3.json.tranId,
+        val_id: valId,
+        amount: payInit3.json.amount,
+        currency: "BDT",
+        demo_sig: demoSig,
+      },
+    });
+    assert.equal(successRedir.status, 302);
+    const successLoc = new URL(successRedir.headers.get("location"));
+    assert.equal(successLoc.pathname, `/bookings/${code}`);
+    assert.equal(successLoc.searchParams.get("payment"), "success");
+    const redirectToken = successLoc.searchParams.get("token");
+    assert.ok(redirectToken);
+
+    const afterPayStatus = await api(`/public/bookings/${code}/status?token=${encodeURIComponent(redirectToken)}`);
+    assert.equal(afterPayStatus.status, 200);
+    assert.equal(afterPayStatus.json.booking.status, "confirmed");
+    assert.equal(afterPayStatus.json.payments.length >= 1, true);
+    const paidSummary = afterPayStatus.json.payments.find((p) => p.status === "paid");
+    assert.ok(paidSummary);
+    assert.deepEqual(Object.keys(paidSummary).sort(), ["amount", "paidAt", "status"]);
+  });
+
+  it("14. Concurrency race: expireStaleBookings vs processBookingPaymentSuccess across 20 iterations keeps UnitNight invariant", async () => {
+    const unit = demoUnits[18];
+
+    for (let i = 0; i < 20; i += 1) {
+      const checkIn = futureDate(80 + i * 3);
+      const checkOut = futureDate(82 + i * 3);
+
+      const bRes = await api("/public/bookings", {
+        method: "POST",
+        body: {
+          unitId: unit._id,
+          checkIn,
+          checkOut,
+          adults: 1,
+          guest: {
+            name: `Race Guest ${i}`,
+            email: `race${i}@example.com`,
+            phone: `017122200${String(i).padStart(2, "0")}`,
+          },
+        },
+      });
+      assert.equal(bRes.status, 201);
+      const bookingId = bRes.json.booking._id;
+      const code = bRes.json.booking.code;
+
+      await api(`/admin/bookings/${bookingId}/approve`, { method: "PATCH", cookie: adminCookie });
+      const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+      assert.equal(payInit.status, 200);
+
+      // Push expiresAt into the past and race expiry vs payment settlement concurrently
+      await bookingSchema.updateOne(
+        { _id: bookingId },
+        { $set: { expiresAt: new Date(Date.now() - 60_000) } },
+      );
+
+      const valId = `DEMO-VAL-RACE-${i}-${Date.now()}`;
+      const demoSig = signDemoToken({
+        tranId: payInit.json.tranId,
+        amount: payInit.json.amount,
+        valId,
+      });
+
+      await Promise.all([
+        expireStaleBookings(),
+        processBookingPaymentSuccess({
+          data: {
+            tran_id: payInit.json.tranId,
+            val_id: valId,
+            amount: payInit.json.amount,
+            currency: "BDT",
+            demo_sig: demoSig,
+          },
+        }),
+      ]);
+
+      const finalBooking = await bookingSchema.findById(bookingId).lean();
+      const nightCount = await unitNightSchema.countDocuments({ booking: bookingId });
+
+      if (finalBooking.status === "confirmed") {
+        assert.equal(nightCount, finalBooking.nights);
+      } else {
+        assert.equal(finalBooking.paymentStatus, "refund_due");
+      }
+    }
+  });
+
+  it("15. Parallel success + IPN callbacks produce exactly one confirmed statusHistory entry and one receipt email", async () => {
+    const unit = demoUnits[19];
+    const bRes = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: unit._id,
+        checkIn: futureDate(150),
+        checkOut: futureDate(153),
+        adults: 2,
+        guest: { name: "Parallel Pay", email: "parallel@example.com", phone: "01713330001" },
+      },
+    });
+    assert.equal(bRes.status, 201);
+    const { _id: bookingId, code } = bRes.json.booking;
+
+    await api(`/admin/bookings/${bookingId}/approve`, { method: "PATCH", cookie: adminCookie });
+    const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+    assert.equal(payInit.status, 200);
+
+    const valId = `DEMO-VAL-PAR-${Date.now()}`;
+    const demoSig = signDemoToken({
+      tranId: payInit.json.tranId,
+      amount: payInit.json.amount,
+      valId,
+    });
+    const payload = {
+      tran_id: payInit.json.tranId,
+      val_id: valId,
+      amount: payInit.json.amount,
+      currency: "BDT",
+      demo_sig: demoSig,
+    };
+
+    const emailMock = mock.method(bookingEmails, "sendBookingPaymentReceiptEmail", async () => true);
+    try {
+      const [successRes, ipnRes] = await Promise.all([
+        api("/payments/booking/success", { method: "POST", body: payload }),
+        api("/payments/booking/ipn", { method: "POST", body: payload }),
+      ]);
+      assert.equal(successRes.status, 302);
+      assert.equal(ipnRes.status, 200);
+
+      // Give non-blocking microtask queue a tick for fire-and-forget email dispatch
+      await new Promise((r) => setTimeout(r, 30));
+
+      const finalBooking = await bookingSchema.findById(bookingId).lean();
+      const confirmedEntries = finalBooking.statusHistory.filter((h) => h.status === "confirmed");
+      assert.equal(confirmedEntries.length, 1);
+      assert.equal(emailMock.mock.callCount(), 1);
+    } finally {
+      emailMock.mock.restore();
+    }
+  });
+
+  it("16. Orphan UnitNight self-heal: cancelled booking with leftover nights is cleaned up without touching blocks", async () => {
+    const unit = demoUnits[20];
+    const blockUnit = demoUnits[21];
+    const checkIn = futureDate(160);
+    const checkOut = futureDate(163);
+
+    const bRes = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: unit._id,
+        checkIn,
+        checkOut,
+        adults: 1,
+        guest: { name: "Orphan Guest", email: "orphan@example.com", phone: "01714440001" },
+      },
+    });
+    assert.equal(bRes.status, 201);
+
+    // Maintenance block on another unit must never be deleted by self-heal
+    const blkRes = await api("/admin/blocks", {
+      method: "POST",
+      cookie: adminCookie,
+      body: { unitId: blockUnit._id, checkIn, checkOut, reason: "Painting" },
+    });
+    assert.equal(blkRes.status, 201);
+
+    // Simulate crash: booking marked cancelled directly without deleting UnitNight rows
+    await bookingSchema.updateOne(
+      { _id: bRes.json.booking._id },
+      { $set: { status: "cancelled" } },
+    );
+    assert.equal(await unitNightSchema.countDocuments({ booking: bRes.json.booking._id }), 3);
+
+    // Advance past 60s throttle window and verify self-heal cleans orphans + subsequent immediate call is throttled
+    resetSelfHealThrottle();
+    await expireStaleBookings();
+    const throttledCheck = await healOrphanBookingNights();
+    assert.equal(throttledCheck.throttled, true);
+
+    // Orphans removed; unit is available in both availability and calendar; block untouched
+    assert.equal(await unitNightSchema.countDocuments({ booking: bRes.json.booking._id }), 0);
+    assert.equal(await unitNightSchema.countDocuments({ unit: blockUnit._id, kind: "block" }), 3);
+
+    const avail = await api(`/public/availability?checkIn=${checkIn}&checkOut=${checkOut}&guests=1`);
+    assert.equal(avail.status, 200);
+    assert.ok(avail.json.units.some((u) => String(u._id) === String(unit._id)));
+    const gridEntry = avail.json.unitStatuses.find((u) => String(u.unitId) === String(unit._id));
+    assert.equal(gridEntry.status, "available");
+
+    const cal = await api(`/public/units/${unit._id}/calendar?from=${checkIn}&to=${futureDate(162)}`);
+    assert.equal(cal.status, 200);
+    assert.ok(cal.json.days.every((d) => d.status === "available"));
+  });
+
+  it("17. Double submit of identical booking request returns HTTP 200 with the same booking code", async () => {
+    const unit = demoUnits[22];
+    const body = {
+      unitId: unit._id,
+      checkIn: futureDate(170),
+      checkOut: futureDate(173),
+      adults: 2,
+      guest: { name: "Double Submit", email: "double@example.com", phone: "01715550001" },
+    };
+
+    const first = await api("/public/bookings", { method: "POST", body });
+    assert.equal(first.status, 201);
+
+    const second = await api("/public/bookings", { method: "POST", body });
+    assert.equal(second.status, 200);
+    assert.equal(second.json.booking.code, first.json.booking.code);
+    assert.ok(second.json.statusToken);
+  });
+
+  it("18. Status guards: approving an already approved booking or rejecting a confirmed one returns 409", async () => {
+    const unit = demoUnits[23];
+    const bRes = await api("/public/bookings", {
+      method: "POST",
+      body: {
+        unitId: unit._id,
+        checkIn: futureDate(180),
+        checkOut: futureDate(182),
+        adults: 1,
+        guest: { name: "Guard Guest", email: "guard@example.com", phone: "01716660001" },
+      },
+    });
+    assert.equal(bRes.status, 201);
+    const bookingId = bRes.json.booking._id;
+
+    const approve1 = await api(`/admin/bookings/${bookingId}/approve`, {
+      method: "PATCH",
+      cookie: adminCookie,
+    });
+    assert.equal(approve1.status, 200);
+
+    const approve2 = await api(`/admin/bookings/${bookingId}/approve`, {
+      method: "PATCH",
+      cookie: adminCookie,
+    });
+    assert.equal(approve2.status, 409);
+
+    const paidRes = await api(`/admin/bookings/${bookingId}/mark-paid`, {
+      method: "PATCH",
+      cookie: adminCookie,
+    });
+    assert.equal(paidRes.status, 200);
+
+    const rejectConfirmed = await api(`/admin/bookings/${bookingId}/reject`, {
+      method: "PATCH",
+      cookie: adminCookie,
+      body: { reason: "Too late" },
+    });
+    assert.equal(rejectConfirmed.status, 409);
   });
 });
