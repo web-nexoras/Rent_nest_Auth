@@ -37,8 +37,12 @@ const cacheGet = (namespace, ttlSeconds = 30) => {
 };
 
 // Clear cached keys by namespace using SCAN (non-blocking, O(N) incremental)
-// instead of KEYS which blocks the Redis server.
+// instead of KEYS which blocks the Redis server. Falls back to KEYS when the
+// client doesn't implement SCAN (e.g. in-memory store used in tests).
 const scanKeys = async (client, pattern) => {
+  if (typeof client.scan !== "function") {
+    return client.keys(pattern);
+  }
   const keys = [];
   let cursor = "0";
   do {

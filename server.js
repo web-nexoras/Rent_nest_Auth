@@ -6,7 +6,9 @@ const router = require("./routes");
 const cookieParser = require("cookie-parser");
 const dbConfig = require("./configs/dbConfig");
 const { errorHandler } = require("./middlewares/errorHandler");
-const { sendMonthlyRentReminders } = require("./helpers/reminders/rentReminderService");
+const {
+  sendMonthlyRentReminders,
+} = require("./helpers/reminders/rentReminderService");
 const { seedDemoData } = require("./helpers/units/seedService");
 const { expireStaleBookings } = require("./helpers/booking/expireBookings");
 
@@ -27,7 +29,8 @@ if (process.env.NODE_ENV === "production") {
 }
 
 const getAllowedOrigins = () => {
-  const defaultOrigin = process.env.NODE_ENV === "production" ? "" : "http://localhost:3000";
+  const defaultOrigin =
+    process.env.NODE_ENV === "production" ? "" : "http://localhost:3000";
   return (process.env.CLIENT_URL || defaultOrigin)
     .split(",")
     .map((origin) => {
@@ -47,8 +50,10 @@ const isAllowedOrigin = (origin) => {
       return process.env.NODE_ENV !== "production";
     }
     if (getAllowedOrigins().includes(origin)) return true;
-    if (/^rent-nest(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(url.hostname)) return true;
-    if (/^(?:sandbox|securepay)\.sslcommerz\.com$/i.test(url.hostname)) return true;
+    if (/^rent-nest(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(url.hostname))
+      return true;
+    if (/^(?:sandbox|securepay)\.sslcommerz\.com$/i.test(url.hostname))
+      return true;
     if (process.env.PUBLIC_API_URL) {
       try {
         if (new URL(process.env.PUBLIC_API_URL).origin === origin) return true;
