@@ -37,6 +37,13 @@ const paymentSchema = new mongoose.Schema(
       enum: ["pending", "verified", "rejected"],
       default: "pending",
     },
+    // Snapshot of the tenant's name at the time of payment so the record
+    // remains meaningful even if the tenant account is later removed.
+    tenantNameSnapshot: {
+      type: String,
+      trim: true,
+      default: null,
+    },
     verifiedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

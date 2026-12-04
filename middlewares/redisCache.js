@@ -36,18 +36,35 @@ const cacheGet = (namespace, ttlSeconds = 30) => {
   };
 };
 
+// Clear cached keys by namespace using SCAN (non-blocking, O(N) incremental)
+// instead of KEYS which blocks the Redis server.
+const scanKeys = async (client, pattern) => {
+  const keys = [];
+  let cursor = "0";
+  do {
+    const [nextCursor, found] = await client.scan(cursor, "MATCH", pattern, "COUNT", 100);
+    cursor = nextCursor;
+    keys.push(...found);
+  } while (cursor !== "0");
+  return keys;
+};
+
+const deleteKeys = async (client, keys) => {
+  if (keys.length) await client.del(keys);
+};
+
 // Clear cached keys by namespace
 const invalidateCache = async (...namespaces) => {
   const client = getRedisClient();
   try {
     if (!namespaces.length || namespaces.includes("*")) {
-      const keys = await client.keys("rn:*");
-      if (keys.length) await client.del(keys);
+      const keys = await scanKeys(client, "rn:*");
+      await deleteKeys(client, keys);
       return;
     }
     for (const ns of namespaces) {
-      const keys = await client.keys(`rn:${ns}:*`);
-      if (keys.length) await client.del(keys);
+      const keys = await scanKeys(client, `rn:${ns}:*`);
+      await deleteKeys(client, keys);
     }
   } catch {
     // Ignore cache invalidation errors

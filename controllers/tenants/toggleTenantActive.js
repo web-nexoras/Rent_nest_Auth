@@ -1,6 +1,17 @@
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const mongoose = require("mongoose");
 const authSchema = require("../../models/authSchema");
+const unitSchema = require("../../models/unitSchema");
+
+// Release a unit back to vacant and clear the tenant's reference to it.
+const releaseUnit = async (unitId) => {
+  if (!unitId || !mongoose.isValidObjectId(unitId)) return;
+  await unitSchema.findByIdAndUpdate(unitId, {
+    assignedTenant: null,
+    assignedMonth: null,
+    status: "vacant",
+  });
+};
 
 const toggleTenantActive = asyncHandler(async (req, res) => {
   const { id } = req.params;
@@ -29,6 +40,13 @@ const toggleTenantActive = asyncHandler(async (req, res) => {
   }
 
   tenant.isActive = !tenant.isActive;
+
+  // A deactivated tenant cannot hold a permanent unit; release it.
+  if (!tenant.isActive && tenant.assignedUnit) {
+    await releaseUnit(tenant.assignedUnit);
+    tenant.assignedUnit = null;
+  }
+
   await tenant.save();
 
   return res.status(200).json({

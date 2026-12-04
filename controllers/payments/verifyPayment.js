@@ -5,6 +5,9 @@ const authSchema = require("../../models/authSchema");
 const unitSchema = require("../../models/unitSchema");
 const { sendNoticeEmail } = require("../../helpers/email/mailService");
 
+// Verify a pending payment atomically. A double click cannot process the same
+// payment twice because findOneAndUpdate only matches documents still in
+// "pending" status; a second call matches nothing and returns 400.
 const verifyPayment = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
@@ -15,27 +18,29 @@ const verifyPayment = asyncHandler(async (req, res) => {
     });
   }
 
-  const payment = await paymentSchema.findById(id);
+  const payment = await paymentSchema.findOneAndUpdate(
+    { _id: id, status: "pending" },
+    {
+      status: "verified",
+      verifiedBy: req.user._id,
+      verifiedAt: new Date(),
+    },
+    { new: true },
+  );
 
   if (!payment) {
-    return res.status(404).json({
-      success: false,
-      message: "Payment not found",
-    });
-  }
-
-  if (payment.status !== "pending") {
+    const existing = await paymentSchema.findById(id);
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Payment not found",
+      });
+    }
     return res.status(400).json({
       success: false,
-      message: `This payment is already ${payment.status}`,
+      message: `This payment is already ${existing.status}`,
     });
   }
-
-  payment.status = "verified";
-  payment.verifiedBy = req.user._id;
-  payment.verifiedAt = new Date();
-
-  await payment.save();
 
   const [tenant, unit] = await Promise.all([
     authSchema.findById(payment.tenant).select("name email"),
@@ -48,7 +53,15 @@ const verifyPayment = asyncHandler(async (req, res) => {
         subject: `Rent receipt for ${payment.month}`,
         title: "Rent payment verified",
         message: `Hello ${tenant.name}, your rent payment has been verified. Keep this email as your payment receipt.`,
-        details: { Receipt: `RN-${payment._id}`, Unit: unit?.unitNumber || "", Month: payment.month, Amount: `${payment.amount} BDT`, Method: payment.paymentMethod, Transaction: payment.transactionId, Status: "Verified" },
+        details: {
+          Receipt: `RN-${payment._id}`,
+          Unit: unit?.unitNumber || "",
+          Month: payment.month,
+          Amount: `${payment.amount} BDT`,
+          Method: payment.paymentMethod,
+          Transaction: payment.transactionId,
+          Status: "Verified",
+        },
       });
     } catch (error) {
       console.error(`Receipt email failed for payment ${payment._id}:`, error.message);

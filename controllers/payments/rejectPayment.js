@@ -2,6 +2,9 @@ const { asyncHandler } = require("../../middlewares/asyncHandler");
 const mongoose = require("mongoose");
 const paymentSchema = require("../../models/paymentSchema");
 
+// Reject a pending payment atomically. A double click cannot process the same
+// payment twice because findOneAndUpdate only matches documents still in
+// "pending" status; a second call matches nothing and returns 400.
 const rejectPayment = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
@@ -12,27 +15,29 @@ const rejectPayment = asyncHandler(async (req, res) => {
     });
   }
 
-  const payment = await paymentSchema.findById(id);
+  const payment = await paymentSchema.findOneAndUpdate(
+    { _id: id, status: "pending" },
+    {
+      status: "rejected",
+      verifiedBy: req.user._id,
+      verifiedAt: new Date(),
+    },
+    { new: true },
+  );
 
   if (!payment) {
-    return res.status(404).json({
-      success: false,
-      message: "Payment not found",
-    });
-  }
-
-  if (payment.status !== "pending") {
+    const existing = await paymentSchema.findById(id);
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        message: "Payment not found",
+      });
+    }
     return res.status(400).json({
       success: false,
-      message: `This payment is already ${payment.status}`,
+      message: `This payment is already ${existing.status}`,
     });
   }
-
-  payment.status = "rejected";
-  payment.verifiedBy = req.user._id;
-  payment.verifiedAt = new Date();
-
-  await payment.save();
 
   return res.status(200).json({
     success: true,

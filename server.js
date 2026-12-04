@@ -94,7 +94,15 @@ app.use(router);
 app.use(errorHandler);
 
 const startServer = async () => {
-  if (String(process.env.DEMO_MODE).toLowerCase() === "true") {
+  const isDemo = String(process.env.DEMO_MODE).toLowerCase() === "true";
+  if (process.env.NODE_ENV === "production" && isDemo) {
+    throw new Error(
+      "[STARTUP REFUSED] DEMO_MODE=true is not allowed in NODE_ENV=production. " +
+        "Set DEMO_MODE=false (and AUTO_SEED=false) before starting production.",
+    );
+  }
+
+  if (isDemo) {
     console.warn(
       "\n⚠️  [SECURITY WARNING] DEMO_MODE=true is enabled! Demo sandbox payments and demo seeding are active. Never enable DEMO_MODE=true in real production.\n",
     );

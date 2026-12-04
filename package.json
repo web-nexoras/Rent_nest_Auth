@@ -8,6 +8,7 @@
     "dev": "node --watch server.js",
     "seed:demo": "node scripts/seedDemo.js",
     "reset:demo": "node scripts/resetDemo.js",
+    "clean:data": "node scripts/cleanData.js",
     "test": "node --test tests/"
   },
   "keywords": [

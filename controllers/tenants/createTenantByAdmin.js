@@ -10,6 +10,7 @@ const {
 const { sendNoticeEmail } = require("../../helpers/email/mailService");
 const { getCurrentMonth } = require("../../helpers/month");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const { checkFutureBookingConflict } = require("../../helpers/units/unitNightConflict");
 
 // Create an approved tenant account directly and optionally assign a vacant unit
 const createTenantByAdmin = asyncHandler(async (req, res) => {
@@ -74,7 +75,7 @@ const createTenantByAdmin = asyncHandler(async (req, res) => {
     });
   }
 
-  let unit = null;
+  let unitDoc = null;
   if (unitId) {
     if (!mongoose.isValidObjectId(unitId)) {
       return res.status(400).json({
@@ -82,17 +83,21 @@ const createTenantByAdmin = asyncHandler(async (req, res) => {
         message: "Invalid unit ID",
       });
     }
-    unit = await unitSchema.findById(unitId);
-    if (!unit) {
+    unitDoc = await unitSchema.findById(unitId);
+    if (!unitDoc) {
       return res.status(404).json({
         success: false,
         message: "Selected unit not found",
       });
     }
-    if (unit.assignedTenant || unit.status === "occupied") {
+
+    // B9: refuse to permanently assign if the unit has future short-stay
+    // bookings by other people.
+    const conflict = await checkFutureBookingConflict(unitDoc._id, null);
+    if (conflict.conflict) {
       return res.status(409).json({
         success: false,
-        message: `Unit ${unit.unitNumber} is already occupied`,
+        message: conflict.reason,
       });
     }
   }
@@ -106,17 +111,35 @@ const createTenantByAdmin = asyncHandler(async (req, res) => {
     isVerified: true,
     approvalStatus: "approved",
     isActive: true,
-    assignedUnit: unit ? unit._id : null,
+    assignedUnit: unitDoc ? unitDoc._id : null,
     nidNumber: nidNumber?.trim() || "",
     occupation: occupation?.trim() || "",
     presentAddress: presentAddress?.trim() || "",
     permanentAddress: permanentAddress?.trim() || "",
   });
 
-  if (unit) {
-    unit.assignedTenant = tenant._id;
-    unit.assignedMonth = getCurrentMonth();
-    await unit.save();
+  let unit = null;
+  if (unitDoc) {
+    // B8: atomically claim the unit only while it is still vacant
+    // (assignedTenant: null). If another request took it first, roll back the
+    // tenant creation so we don't leave an approved tenant without a unit.
+    unit = await unitSchema.findOneAndUpdate(
+      { _id: unitDoc._id, assignedTenant: null },
+      {
+        assignedTenant: tenant._id,
+        assignedMonth: getCurrentMonth(),
+        status: "occupied",
+      },
+      { new: true },
+    );
+
+    if (!unit) {
+      await authSchema.deleteOne({ _id: tenant._id });
+      return res.status(409).json({
+        success: false,
+        message: `Unit ${unitDoc.unitNumber} is already occupied`,
+      });
+    }
   }
 
   await invalidateCache("admin", "units", "tenants", "payments");

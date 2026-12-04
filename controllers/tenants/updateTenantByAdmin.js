@@ -9,6 +9,17 @@ const {
 } = require("../../helpers/auth/authUtils");
 const { getCurrentMonth } = require("../../helpers/month");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const { checkFutureBookingConflict } = require("../../helpers/units/unitNightConflict");
+
+// Release a unit back to vacant and clear the tenant's reference to it.
+const releaseUnit = async (unitId, tenantId) => {
+  if (!unitId || !mongoose.isValidObjectId(unitId)) return;
+  await unitSchema.findByIdAndUpdate(unitId, {
+    assignedTenant: null,
+    assignedMonth: null,
+    status: "vacant",
+  });
+};
 
 // Update tenant profile, credentials, status, or assigned unit
 const updateTenantByAdmin = asyncHandler(async (req, res) => {
@@ -130,51 +141,98 @@ const updateTenantByAdmin = asyncHandler(async (req, res) => {
     tenant.isActive = Boolean(isActive);
   }
 
-  // Reassign or unassign flat if unitId is provided
-  if (unitId !== undefined) {
-    const currentUnitId = tenant.assignedUnit ? String(tenant.assignedUnit) : "";
-    const targetUnitId = unitId ? String(unitId) : "";
+  // B7: Reassign or unassign flat. Validate and atomically claim the NEW unit
+  // FIRST, then release the OLD one. Roll back on failure.
+  const currentUnitId = tenant.assignedUnit ? String(tenant.assignedUnit) : "";
+  const targetUnitId = unitId ? String(unitId) : "";
+  let changingUnit = unitId !== undefined && currentUnitId !== targetUnitId;
 
-    if (currentUnitId !== targetUnitId) {
-      if (currentUnitId) {
-        const oldUnit = await unitSchema.findById(currentUnitId);
-        if (oldUnit) {
-          oldUnit.assignedTenant = null;
-          oldUnit.assignedMonth = null;
-          await oldUnit.save();
-        }
+  if (changingUnit) {
+    // Unassign request (targetUnitId empty) or switching units.
+    if (!targetUnitId) {
+      // Unassign: release the current unit.
+      await releaseUnit(currentUnitId, tenant._id);
+      tenant.assignedUnit = null;
+      changingUnit = false;
+    } else {
+      if (!mongoose.isValidObjectId(targetUnitId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid target unit ID",
+        });
+      }
+      const targetUnit = await unitSchema.findById(targetUnitId);
+      if (!targetUnit) {
+        return res.status(404).json({
+          success: false,
+          message: "Target unit not found",
+        });
       }
 
-      if (!targetUnitId) {
-        tenant.assignedUnit = null;
-      } else {
-        if (!mongoose.isValidObjectId(targetUnitId)) {
-          return res.status(400).json({
-            success: false,
-            message: "Invalid target unit ID",
-          });
-        }
-        const nextUnit = await unitSchema.findById(targetUnitId);
-        if (!nextUnit) {
-          return res.status(404).json({
-            success: false,
-            message: "Target unit not found",
-          });
-        }
-        if (nextUnit.assignedTenant && String(nextUnit.assignedTenant) !== String(tenant._id)) {
-          return res.status(409).json({
-            success: false,
-            message: `Unit ${nextUnit.unitNumber} is already occupied`,
-          });
-        }
-        nextUnit.assignedTenant = tenant._id;
-        nextUnit.assignedMonth = getCurrentMonth();
-        await nextUnit.save();
-        tenant.assignedUnit = nextUnit._id;
+      // B9: refuse to permanently assign if the unit has future short-stay
+      // bookings by other people.
+      const conflict = await checkFutureBookingConflict(targetUnit._id, tenant._id);
+      if (conflict.conflict) {
+        return res.status(409).json({
+          success: false,
+          message: conflict.reason,
+        });
+      }
+
+      // B7/B8: atomically claim the NEW unit while it is still vacant. If it is
+      // missing or already occupied we fail HERE, before touching the old unit.
+      const assignedMonth = getCurrentMonth();
+      const claimed = await unitSchema.findOneAndUpdate(
+        { _id: targetUnitId, assignedTenant: null },
+        {
+          assignedTenant: tenant._id,
+          assignedMonth,
+          status: "occupied",
+        },
+        { new: true },
+      );
+
+      if (!claimed) {
+        return res.status(409).json({
+          success: false,
+          message: `Unit ${targetUnit.unitNumber} is already occupied`,
+        });
+      }
+
+      try {
+        tenant.assignedUnit = targetUnit._id;
         tenant.approvalStatus = "approved";
         tenant.isVerified = true;
+        await tenant.save();
+        // Release the OLD unit only after the tenant has been saved to the new one.
+        if (currentUnitId) {
+          await releaseUnit(currentUnitId, tenant._id);
+        }
+      } catch (err) {
+        // Roll back: release the newly claimed unit and try to restore the old one.
+        await releaseUnit(targetUnitId, tenant._id);
+        if (currentUnitId) {
+          await unitSchema.findOneAndUpdate(
+            { _id: currentUnitId, assignedTenant: null },
+            {
+              assignedTenant: tenant._id,
+              assignedMonth: getCurrentMonth(),
+              status: "occupied",
+            },
+          );
+        }
+        throw err;
       }
     }
+  }
+
+  // B7 rule: rejecting or deactivating a tenant releases their unit. A tenant
+  // who is not approved/active cannot hold a permanent unit.
+  const shouldRelease =
+    tenant.approvalStatus === "rejected" || tenant.isActive === false;
+  if (shouldRelease && tenant.assignedUnit) {
+    await releaseUnit(tenant.assignedUnit, tenant._id);
+    tenant.assignedUnit = null;
   }
 
   await tenant.save();
