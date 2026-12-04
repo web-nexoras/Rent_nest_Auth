@@ -47,7 +47,7 @@ const shell = (preheader, content) => `
                 </td>
               </tr>
               <tr>
-                <td align="center" style="padding:22px 20px 0;color:#81796D;font-size:11px;line-height:1.7">&copy; ${new Date().getFullYear()} Rent Nest &middot; Your home, thoughtfully managed</td>
+                <td align="center" style="padding:22px 20px 0;color:#81796D;font-size:11px;line-height:1.7">&copy; ${new Date().getFullYear()} Rent Nest Dhaka &middot; Plot 12, Road 7, Banani, Dhaka 1213 &middot; 01894277518</td>
               </tr>
             </table>
           </td>
@@ -105,4 +105,45 @@ const emailTemp = ({ otp, resetLink, title, message, details, actionUrl, actionL
   return shell(`Your Rent Nest verification code is ${safeOtp}. It expires in 5 minutes.`, content);
 };
 
-module.exports = { emailTemp };
+// Plain-text version reduces Gmail spam filtering alongside the HTML version
+const emailText = ({ otp, resetLink, title, message, details, actionUrl }) => {
+  if (resetLink) {
+    return [
+      "Rent Nest — Reset Your Password",
+      "",
+      "Use the link below within 15 minutes to reset your password:",
+      resetLink,
+      "",
+      "Rent Nest Dhaka · Plot 12, Road 7, Banani, Dhaka 1213",
+    ].join("\n");
+  }
+
+  if (title) {
+    const lines = ["Rent Nest Update", "", title, "", message || ""];
+    if (details) {
+      lines.push("");
+      for (const [key, value] of Object.entries(details)) {
+        if (value !== undefined && value !== null && value !== "") {
+          lines.push(`${key}: ${value}`);
+        }
+      }
+    }
+    if (actionUrl) {
+      lines.push("", `View details: ${actionUrl}`);
+    }
+    lines.push("", "Rent Nest Dhaka · Plot 12, Road 7, Banani, Dhaka 1213 · 01894277518");
+    return lines.join("\n");
+  }
+
+  return [
+    "Rent Nest — Email Verification",
+    "",
+    `Your verification code is: ${otp}`,
+    "This code expires in 5 minutes.",
+    "",
+    "If you did not request this code, please ignore this email.",
+    "Rent Nest Dhaka · Plot 12, Road 7, Banani, Dhaka 1213",
+  ].join("\n");
+};
+
+module.exports = { emailTemp, emailText };

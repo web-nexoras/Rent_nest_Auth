@@ -3,6 +3,7 @@ const authSchema = require("../../models/authSchema");
 const unitSchema = require("../../models/unitSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { getCurrentMonth } = require("../../helpers/month");
+const { invalidateCache } = require("../../middlewares/redisCache");
 
 const updateApprovalStatus = asyncHandler(async (req, res) => {
   const { id } = req.params;
@@ -48,6 +49,7 @@ const updateApprovalStatus = asyncHandler(async (req, res) => {
   if (approvalStatus === "rejected") {
     tenant.approvalStatus = "rejected";
     await tenant.save();
+    await invalidateCache("admin", "tenants", "tenant");
 
     return res.status(200).json({
       success: true,
@@ -60,9 +62,10 @@ const updateApprovalStatus = asyncHandler(async (req, res) => {
 
   if (!unitId) {
     await tenant.save();
+    await invalidateCache("admin", "tenants", "tenant");
     return res.status(200).json({
       success: true,
-      message: "Tenant approved. Assign a unit when one is available.",
+      message: "User approved successfully.",
       tenant,
     });
   }
@@ -103,6 +106,7 @@ const updateApprovalStatus = asyncHandler(async (req, res) => {
 
   await unit.save();
   await tenant.save();
+  await invalidateCache("admin", "tenants", "units", "tenant", "public");
 
   return res.status(200).json({
     success: true,

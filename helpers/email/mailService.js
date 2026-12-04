@@ -1,5 +1,5 @@
 const nodemailer = require("nodemailer");
-const { emailTemp } = require("./emailTemp.js");
+const { emailTemp, emailText } = require("./emailTemp.js");
 
 const getSenderDetails = () => {
   const mailFrom = (process.env.MAIL_FROM || "").trim();
@@ -22,12 +22,14 @@ const getSenderDetails = () => {
   return { senderEmail, senderName };
 };
 
-const sendViaSmtp = async ({ recipient, subject, htmlContent }) => {
+const sendViaSmtp = async ({ recipient, subject, htmlContent, textContent }) => {
   const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || "").trim();
   const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || "").trim();
   if (!smtpUser || !smtpPass) return false;
 
   const { senderEmail, senderName } = getSenderDetails();
+  // Match authenticated SMTP user when sending via Gmail to pass SPF/DKIM alignment
+  const fromAddress = smtpUser.includes("@") ? smtpUser : senderEmail;
   const port = Number(process.env.SMTP_PORT || 587);
   const transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST || "smtp.gmail.com",
@@ -43,19 +45,24 @@ const sendViaSmtp = async ({ recipient, subject, htmlContent }) => {
   });
 
   await transporter.sendMail({
-    from: `"${senderName}" <${senderEmail}>`,
+    from: `"${senderName}" <${fromAddress}>`,
+    replyTo: senderEmail || fromAddress,
     to: recipient,
     subject,
+    text: textContent,
     html: htmlContent,
+    headers: {
+      "X-Entity-Ref-ID": `rentnest-${Date.now()}`,
+    },
   });
 
   return true;
 };
 
-const sendViaResend = async ({ recipient, subject, htmlContent }) => {
+const sendViaResend = async ({ recipient, subject, htmlContent, textContent }) => {
   const resendApiKey = (process.env.RESEND_API_KEY || "").trim();
   if (!resendApiKey) return false;
-  const { senderName } = getSenderDetails();
+  const { senderName, senderEmail } = getSenderDetails();
 
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -65,8 +72,10 @@ const sendViaResend = async ({ recipient, subject, htmlContent }) => {
     },
     body: JSON.stringify({
       from: `${senderName} <onboarding@resend.dev>`,
+      reply_to: senderEmail || undefined,
       to: [recipient],
       subject,
+      text: textContent,
       html: htmlContent,
     }),
   });
@@ -79,7 +88,7 @@ const sendViaResend = async ({ recipient, subject, htmlContent }) => {
   return true;
 };
 
-const sendViaBrevo = async ({ recipient, subject, htmlContent }) => {
+const sendViaBrevo = async ({ recipient, subject, htmlContent, textContent }) => {
   const brevoApiKey = (process.env.BREVO_API_KEY || "").trim();
   const { senderEmail, senderName } = getSenderDetails();
   if (!brevoApiKey || !senderEmail) return false;
@@ -93,8 +102,10 @@ const sendViaBrevo = async ({ recipient, subject, htmlContent }) => {
     },
     body: JSON.stringify({
       sender: { name: senderName, email: senderEmail },
+      replyTo: { name: senderName, email: senderEmail },
       to: [{ email: recipient }],
       subject,
+      textContent,
       htmlContent,
     }),
   });
@@ -118,6 +129,7 @@ const sendEmail = async ({ email, subject, otp, resetLink, title, message, detai
   if (!recipient) throw new Error("Email recipient is required");
 
   const htmlContent = emailTemp({ otp, resetLink, title, message, details, actionUrl, actionLabel });
+  const textContent = emailText({ otp, resetLink, title, message, details, actionUrl, actionLabel });
 
   if (process.env.NODE_ENV === "test" && process.env.ENABLE_TEST_EMAIL !== "true") {
     return true;
@@ -128,7 +140,7 @@ const sendEmail = async ({ email, subject, otp, resetLink, title, message, detai
 
   // 1. Try Resend if configured
   try {
-    sent = await sendViaResend({ recipient, subject, htmlContent });
+    sent = await sendViaResend({ recipient, subject, htmlContent, textContent });
     if (sent) {
       console.log(`[Rent Nest Email] Delivered via Resend to ${recipient}`);
       if (otp) console.log(`[Rent Nest Verification OTP] Code for ${recipient}: ${otp}`);
@@ -141,7 +153,7 @@ const sendEmail = async ({ email, subject, otp, resetLink, title, message, detai
 
   // 2. Try Gmail / SMTP
   try {
-    sent = await sendViaSmtp({ recipient, subject, htmlContent });
+    sent = await sendViaSmtp({ recipient, subject, htmlContent, textContent });
     if (sent) {
       console.log(`[Rent Nest Email] Delivered via SMTP to ${recipient}`);
       if (otp) console.log(`[Rent Nest Verification OTP] Code for ${recipient}: ${otp}`);
@@ -154,7 +166,7 @@ const sendEmail = async ({ email, subject, otp, resetLink, title, message, detai
 
   // 3. Try Brevo as fallback
   try {
-    sent = await sendViaBrevo({ recipient, subject, htmlContent });
+    sent = await sendViaBrevo({ recipient, subject, htmlContent, textContent });
     if (sent) {
       console.log(`[Rent Nest Email] Delivered via Brevo to ${recipient}`);
       if (otp) console.log(`[Rent Nest Verification OTP] Code for ${recipient}: ${otp}`);

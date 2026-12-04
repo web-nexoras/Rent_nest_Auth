@@ -1,5 +1,6 @@
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const paymentSchema = require("../../models/paymentSchema");
+const bookingPaymentSchema = require("../../models/bookingPaymentSchema");
 const { parsePagination } = require("../../helpers/pagination");
 const { isValidMonth } = require("../../helpers/month");
 
@@ -31,15 +32,32 @@ const getAllPayments = asyncHandler(async (req, res) => {
     filter.month = month;
   }
 
-  const payments = await paymentSchema
-    .find(filter)
-    .populate("tenant", "name email phone")
-    .populate("unit", "unitNumber floor")
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit);
+  // Also load online SSLCommerz / manual BookingPayments so Admin sees all stay payments in Payment Ledger
+  const bookingPaymentFilter = {};
+  if (status === "verified") bookingPaymentFilter.status = "paid";
+  else if (status === "pending") bookingPaymentFilter.status = "initiated";
+  else if (status === "rejected") bookingPaymentFilter.status = { $in: ["failed", "cancelled", "refund_due"] };
 
-  const total = await paymentSchema.countDocuments(filter);
+  const [payments, total, bookingPayments] = await Promise.all([
+    paymentSchema
+      .find(filter)
+      .populate("tenant", "name email phone")
+      .populate("unit", "unitNumber floor")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    paymentSchema.countDocuments(filter),
+    bookingPaymentSchema
+      .find(bookingPaymentFilter)
+      .populate({
+        path: "booking",
+        select: "code guest checkIn checkOut nights unit status paymentStatus",
+        populate: { path: "unit", select: "unitNumber floor" },
+      })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean(),
+  ]);
 
   return res.status(200).json({
     success: true,
@@ -47,9 +65,10 @@ const getAllPayments = asyncHandler(async (req, res) => {
     page,
     limit,
     payments,
+    bookingPayments,
   });
 });
 
 module.exports = {
-  getAllPayments
+  getAllPayments,
 };

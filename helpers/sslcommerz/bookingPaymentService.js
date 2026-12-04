@@ -180,7 +180,7 @@ const processBookingPaymentSuccess = async ({ data = {} }) => {
       paymentId: payment._id,
       tranId: payment.tranId,
     });
-    await invalidateCache("admin", "units", "public");
+    await invalidateCache("admin", "units", "payments", "tenants", "tenant", "public");
 
     const finalBooking = nightCheck.booking;
     const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
@@ -250,7 +250,7 @@ const processBookingPaymentSuccess = async ({ data = {} }) => {
           paymentId: payment._id,
           tranId: payment.tranId,
         });
-        await invalidateCache("admin", "units", "public");
+        await invalidateCache("admin", "units", "payments", "tenants", "tenant", "public");
 
         finalBooking = nightCheck.booking;
         outcome = nightCheck.ok ? "confirmed" : "refund_due";
@@ -371,7 +371,7 @@ const processBookingPaymentSuccess = async ({ data = {} }) => {
     });
   }
 
-  await invalidateCache("admin", "units", "public");
+  await invalidateCache("admin", "units", "payments", "tenants", "tenant", "public");
   const updatedPayment = await bookingPaymentSchema.findById(payment._id).lean();
 
   return {
