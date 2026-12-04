@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const jwt = require("jsonwebtoken");
 const categorySchema = require("../../models/categorySchema");
 const unitSchema = require("../../models/unitSchema");
 const bookingSchema = require("../../models/bookingSchema");
@@ -17,8 +18,7 @@ const {
   sendBookingSubmittedEmails,
   sendBookingApprovedEmail,
 } = require("../../helpers/email/bookingEmails");
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const { isStrictGuestEmail, isValidGuestPhone } = require("../../helpers/booking/guestValidation");
 
 // POST /api/v1/public/bookings
 const createPublicBooking = asyncHandler(async (req, res) => {
@@ -50,10 +50,13 @@ const createPublicBooking = asyncHandler(async (req, res) => {
   if (!guestName || guestName.length < 2) {
     return res.status(400).json({ success: false, message: "Guest full name is required" });
   }
-  if (!guestEmail || !EMAIL_REGEX.test(guestEmail)) {
-    return res.status(400).json({ success: false, message: "Valid guest email is required" });
+  if (!guestEmail || !isStrictGuestEmail(guestEmail)) {
+    return res.status(400).json({
+      success: false,
+      message: "Please provide a valid real email address (fake or disposable emails are not accepted)",
+    });
   }
-  if (!guestPhone || guestPhone.length < 6) {
+  if (!guestPhone || !isValidGuestPhone(guestPhone)) {
     return res.status(400).json({ success: false, message: "Valid guest phone number is required" });
   }
 
@@ -181,11 +184,24 @@ const createPublicBooking = asyncHandler(async (req, res) => {
     : Number(property.pendingHoldHours || 24);
   const expiresAt = new Date(now.getTime() + holdHours * 60 * 60 * 1000);
 
+  let authenticatedUserId = null;
+  if (req.cookies?.accTkn && process.env.JWT_SEC) {
+    try {
+      const decoded = jwt.verify(req.cookies.accTkn, process.env.JWT_SEC);
+      if (decoded?._id && mongoose.isValidObjectId(decoded._id)) {
+        authenticatedUserId = decoded._id;
+      }
+    } catch {
+      // Ignore expired/invalid optional cookie
+    }
+  }
+
   let booking = null;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       booking = await bookingSchema.create({
         property: unit.property || property._id,
+        user: authenticatedUserId,
         code: generateBookingCode(),
         unit: unit._id,
         category: category._id,

@@ -24,7 +24,7 @@ const DEFAULT_PROPERTY_DATA = {
   taxPercent: 5,
   serviceChargePercent: 5,
   cleaningFee: 500,
-  approvalMode: "manual",
+  approvalMode: "instant",
   pendingHoldHours: 24,
   approvedHoldHours: 12,
   minNights: 1,
@@ -34,9 +34,9 @@ const DEFAULT_PROPERTY_DATA = {
   cancellationPolicy:
     "Free cancellation before payment confirmation. Confirmed bookings cancelled later are subject to property review for refund.",
   contact: {
-    email: "hello@rentnest.demo",
-    phone: "+8801700000000",
-    whatsapp: "+8801700000000",
+    email: "webnexoras.bd@gmail.com",
+    phone: "01894277518",
+    whatsapp: "01894277518",
     address: "Plot 12, Road 7, Banani, Dhaka 1213",
     city: "Dhaka",
     country: "Bangladesh",

@@ -14,6 +14,9 @@ const { cancelPublicBooking } = require("../../controllers/bookings/cancelPublic
 const { getPublicBookingInvoice } = require("../../controllers/bookings/getPublicBookingInvoice");
 const { initBookingSslPayment } = require("../../controllers/payments/sslcommerz/initBookingSslPayment");
 const { submitContactMessage } = require("../../controllers/contact/submitContactMessage");
+const { getMyBookings } = require("../../controllers/bookings/getMyBookings");
+const { authMiddleware } = require("../../middlewares/authMiddleware");
+const { checkActive } = require("../../middlewares/checkActive");
 const {
   publicLimiter,
   bookingCreateLimiter,
@@ -38,6 +41,7 @@ router.get("/public/bookings/:code/status", guestLookupLimiter, getPublicBooking
 router.post("/public/bookings/:code/cancel", guestLookupLimiter, cancelPublicBooking);
 router.post("/public/bookings/:code/pay", guestLookupLimiter, initBookingSslPayment);
 router.get("/public/bookings/:code/invoice", guestLookupLimiter, getPublicBookingInvoice);
+router.get("/public/my-bookings", authMiddleware, checkActive, getMyBookings);
 router.post("/public/contact", contactLimiter, submitContactMessage);
 
 module.exports = router;

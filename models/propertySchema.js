@@ -57,7 +57,7 @@ const propertySchema = new mongoose.Schema(
     approvalMode: {
       type: String,
       enum: ["manual", "instant"],
-      default: "manual",
+      default: "instant",
     },
     pendingHoldHours: {
       type: Number,
@@ -96,9 +96,9 @@ const propertySchema = new mongoose.Schema(
         "Free cancellation before payment confirmation. Confirmed bookings cancelled later are subject to property review for refund.",
     },
     contact: {
-      email: { type: String, trim: true, default: "hello@rentnest.demo" },
-      phone: { type: String, trim: true, default: "+8801700000000" },
-      whatsapp: { type: String, trim: true, default: "+8801700000000" },
+      email: { type: String, trim: true, default: "webnexoras.bd@gmail.com" },
+      phone: { type: String, trim: true, default: "01894277518" },
+      whatsapp: { type: String, trim: true, default: "01894277518" },
       address: { type: String, trim: true, default: "Plot 12, Road 7, Banani, Dhaka 1213" },
       city: { type: String, trim: true, default: "Dhaka" },
       country: { type: String, trim: true, default: "Bangladesh" },

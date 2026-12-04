@@ -1,8 +1,7 @@
 const contactMessageSchema = require("../../models/contactMessageSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { getOrInitProperty } = require("../../helpers/property/propertyService");
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const { isStrictGuestEmail, isValidGuestPhone } = require("../../helpers/booking/guestValidation");
 
 // POST /api/v1/public/contact
 const submitContactMessage = asyncHandler(async (req, res) => {
@@ -17,8 +16,14 @@ const submitContactMessage = asyncHandler(async (req, res) => {
   if (!cleanName || cleanName.length < 2) {
     return res.status(400).json({ success: false, message: "Name is required" });
   }
-  if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
-    return res.status(400).json({ success: false, message: "Valid email is required" });
+  if (!cleanEmail || !isStrictGuestEmail(cleanEmail)) {
+    return res.status(400).json({
+      success: false,
+      message: "Please enter a valid real email address (fake or disposable emails are not accepted)",
+    });
+  }
+  if (cleanPhone && !isValidGuestPhone(cleanPhone)) {
+    return res.status(400).json({ success: false, message: "Valid phone number is required" });
   }
   if (!cleanSubject || cleanSubject.length < 3) {
     return res.status(400).json({ success: false, message: "Subject is required" });

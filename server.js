@@ -47,23 +47,42 @@ const isAllowedOrigin = (origin) => {
       return process.env.NODE_ENV !== "production";
     }
     if (getAllowedOrigins().includes(origin)) return true;
-    return /^rent-nest(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(url.hostname);
+    if (/^rent-nest(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(url.hostname)) return true;
+    if (/^(?:sandbox|securepay)\.sslcommerz\.com$/i.test(url.hostname)) return true;
+    if (process.env.PUBLIC_API_URL) {
+      try {
+        if (new URL(process.env.PUBLIC_API_URL).origin === origin) return true;
+      } catch {
+        // ignore invalid PUBLIC_API_URL
+      }
+    }
+    return false;
   } catch {
     return getAllowedOrigins().includes(origin);
   }
 };
 
+const isPaymentGatewayCallbackPath = (reqPath = "") =>
+  reqPath.includes("/payments/booking/") ||
+  reqPath.includes("/payments/subscription/") ||
+  reqPath.includes("/payments/ssl/") ||
+  reqPath.includes("/payment/subscription/") ||
+  reqPath.includes("/payment/ssl/");
+
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || origin === "null" || isAllowedOrigin(origin)) {
-        return callback(null, true);
-      }
-      const error = new Error("Not allowed by CORS");
-      error.statusCode = 403;
-      return callback(error);
-    },
-    credentials: true,
+  cors((req, callback) => {
+    const origin = req.header("Origin");
+    if (
+      isPaymentGatewayCallbackPath(req.path) ||
+      !origin ||
+      origin === "null" ||
+      isAllowedOrigin(origin)
+    ) {
+      return callback(null, { origin: true, credentials: true });
+    }
+    const error = new Error("Not allowed by CORS");
+    error.statusCode = 403;
+    return callback(error);
   }),
 );
 

@@ -1,6 +1,14 @@
 const authSchema = require("../../models/authSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
-const { hashToken } = require("../../helpers/auth/authUtils");
+const {
+  hashToken,
+  generateAccessToken,
+  generateRefreshToken,
+} = require("../../helpers/auth/authUtils");
+const {
+  accessCookieConfig,
+  refreshCookieConfig,
+} = require("../../helpers/auth/cookies");
 
 const verifyOtp = asyncHandler(async (req, res) => {
   const { email, otp } = req.body;
@@ -36,13 +44,24 @@ const verifyOtp = asyncHandler(async (req, res) => {
 
   await user.save();
 
+  // Sign the verified user in immediately so booking checkout can continue without extra login
+  if (user.isActive) {
+    const accessToken = generateAccessToken(user);
+    const refreshToken = generateRefreshToken(user);
+    res
+      .cookie("accTkn", accessToken, accessCookieConfig)
+      .cookie("refTkn", refreshToken, refreshCookieConfig);
+  }
+
   return res.status(200).json({
     success: true,
-    message: "OTP verified successfully. Wait for admin approval before using tenant features.",
+    message: "Email verified successfully!",
     user: {
       _id: user._id,
       name: user.name,
       email: user.email,
+      phone: user.phone,
+      role: user.role,
       approvalStatus: user.approvalStatus,
       isVerified: user.isVerified,
     },

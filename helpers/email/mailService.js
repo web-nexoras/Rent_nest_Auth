@@ -37,9 +37,9 @@ const sendViaSmtp = async ({ recipient, subject, htmlContent }) => {
       user: smtpUser,
       pass: smtpPass,
     },
-    connectionTimeout: 3500,
-    greetingTimeout: 3500,
-    socketTimeout: 3500,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 10000,
   });
 
   await transporter.sendMail({
