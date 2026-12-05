@@ -11,6 +11,8 @@ const {
 } = require("./helpers/reminders/rentReminderService");
 const { seedDemoData } = require("./helpers/units/seedService");
 const { expireStaleBookings } = require("./helpers/booking/expireBookings");
+const { startCheckOutReminderCron } = require("./cron/checkOutReminderCron");
+const { startTenantLeaseExpiryCron } = require("./cron/tenantLeaseExpiryCron");
 
 const cors = require("cors");
 const PORT = process.env.PORT || 8000;
@@ -138,6 +140,9 @@ const startServer = async () => {
         console.error("Booking expiry job failed:", error.message),
       );
     }, 60 * 1000);
+
+    startCheckOutReminderCron();
+    startTenantLeaseExpiryCron();
 
     // Daily scheduler for due and 10th-of-month overdue rent reminders
     let lastRunDate = "";

@@ -18,12 +18,14 @@ const getMyUnit = asyncHandler(async (req, res) => {
       success: true,
       message: "No unit assigned yet",
       unit: null,
+      leaseExpiresAt: null,
     });
   }
 
   return res.status(200).json({
     success: true,
     unit: user.assignedUnit,
+    leaseExpiresAt: user.leaseExpiresAt || null,
   });
 });
 

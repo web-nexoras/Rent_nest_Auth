@@ -142,6 +142,25 @@ const sendBookingPaymentReceiptEmail = async ({ booking, unit, category, payment
   });
 };
 
+const sendBookingCheckOutReminderEmail = async ({ booking, unit, property }) => {
+  if (!booking.guest?.email) return false;
+  const bookingUrl = buildBookingEmailUrl(booking.code);
+  return mailService.sendNoticeEmail({
+    email: booking.guest.email,
+    subject: `Check-out time has arrived — ${booking.code}`,
+    title: "Your Check-Out Time Has Arrived",
+    message: `Hello ${booking.guest.name}, your scheduled check-out time for ${property?.name || "Rent Nest"} is here. Please check out of your unit and contact the front desk if you need assistance.`,
+    details: {
+      "Booking Code": booking.code,
+      Unit: unit?.unitNumber || "",
+      "Check-Out Date": booking.checkOut,
+      "Check-Out Time": property?.checkOutTime || "11:00",
+    },
+    actionUrl: bookingUrl,
+    actionLabel: "View Booking Details",
+  });
+};
+
 const sendBookingCancelledOrExpiredEmail = async ({ booking, unit, kind = "cancelled" }) => {
   if (!booking.guest?.email) return;
   const isExpired = kind === "expired";
@@ -170,5 +189,6 @@ module.exports = {
   sendBookingApprovedEmail,
   sendBookingRejectedEmail,
   sendBookingPaymentReceiptEmail,
+  sendBookingCheckOutReminderEmail,
   sendBookingCancelledOrExpiredEmail,
 };

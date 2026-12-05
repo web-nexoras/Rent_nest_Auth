@@ -9,7 +9,7 @@ const NON_LIVE_BOOKING_STATUSES = ["rejected", "cancelled", "expired"];
 // by someone other than `excludeTenantId` exists, otherwise { conflict: false }.
 //
 // A future booking is a UnitNight whose date is today or later.
-const checkFutureBookingConflict = async (unitId, excludeTenantId) => {
+const checkFutureBookingConflict = async (unitId, excludeTenantId, excludeEmail) => {
   const today = new Date().toISOString().slice(0, 10);
 
   const nights = await unitNightSchema
@@ -20,7 +20,7 @@ const checkFutureBookingConflict = async (unitId, excludeTenantId) => {
     })
     .populate({
       path: "booking",
-      select: "user status checkIn checkOut",
+      select: "user guest.email status checkIn checkOut",
     })
     .lean();
 
@@ -29,6 +29,7 @@ const checkFutureBookingConflict = async (unitId, excludeTenantId) => {
     if (!booking) continue;
     if (NON_LIVE_BOOKING_STATUSES.includes(booking.status)) continue;
     if (booking.user && String(booking.user) === String(excludeTenantId)) continue;
+    if (excludeEmail && String(booking.guest?.email || "").toLowerCase() === String(excludeEmail).toLowerCase()) continue;
     // Future active short-stay booking by someone else blocks permanent assignment.
     return {
       conflict: true,

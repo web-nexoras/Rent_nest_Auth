@@ -90,7 +90,7 @@ const updateApprovalStatus = asyncHandler(async (req, res) => {
   const claimAndAttach = async (targetUnitId) => {
     // B9: skip auto-assign when the unit has future short-stay bookings by
     // other people (UnitNight records), and warn the admin.
-    const conflict = await checkFutureBookingConflict(targetUnitId, tenant._id);
+    const conflict = await checkFutureBookingConflict(targetUnitId, tenant._id, tenant.email);
     if (conflict.conflict) {
       unitMessage = conflict.reason;
       return;
@@ -101,6 +101,7 @@ const updateApprovalStatus = asyncHandler(async (req, res) => {
       unitAssigned = true;
       assignedUnit = claimed;
       tenant.assignedUnit = claimed._id;
+      tenant.leaseExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
       return;
     }
     // Unit missing, deleted, or already occupied: still approve, no unit.

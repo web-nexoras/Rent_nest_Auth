@@ -124,6 +124,8 @@ const bookingSchema = new mongoose.Schema(
     confirmedAt: { type: Date, default: null },
     checkedInAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
+    checkOutReminderSentAt: { type: Date, default: null, select: false },
+    checkOutReminderClaimedAt: { type: Date, default: null, select: false },
     rejectedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     expiredAt: { type: Date, default: null },

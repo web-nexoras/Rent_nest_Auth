@@ -153,6 +153,7 @@ const updateTenantByAdmin = asyncHandler(async (req, res) => {
       // Unassign: release the current unit.
       await releaseUnit(currentUnitId, tenant._id);
       tenant.assignedUnit = null;
+      tenant.leaseExpiresAt = null;
       changingUnit = false;
     } else {
       if (!mongoose.isValidObjectId(targetUnitId)) {
@@ -171,7 +172,7 @@ const updateTenantByAdmin = asyncHandler(async (req, res) => {
 
       // B9: refuse to permanently assign if the unit has future short-stay
       // bookings by other people.
-      const conflict = await checkFutureBookingConflict(targetUnit._id, tenant._id);
+      const conflict = await checkFutureBookingConflict(targetUnit._id, tenant._id, tenant.email);
       if (conflict.conflict) {
         return res.status(409).json({
           success: false,
@@ -201,6 +202,7 @@ const updateTenantByAdmin = asyncHandler(async (req, res) => {
 
       try {
         tenant.assignedUnit = targetUnit._id;
+        tenant.leaseExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
         tenant.approvalStatus = "approved";
         tenant.isVerified = true;
         await tenant.save();
@@ -233,6 +235,7 @@ const updateTenantByAdmin = asyncHandler(async (req, res) => {
   if (shouldRelease && tenant.assignedUnit) {
     await releaseUnit(tenant.assignedUnit, tenant._id);
     tenant.assignedUnit = null;
+    tenant.leaseExpiresAt = null;
   }
 
   await tenant.save();

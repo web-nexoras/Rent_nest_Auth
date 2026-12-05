@@ -35,6 +35,7 @@ const unassignTenant = asyncHandler(async (req, res) => {
 
   if (tenant) {
     tenant.assignedUnit = null;
+    tenant.leaseExpiresAt = null;
     await tenant.save();
   }
 

@@ -1,4 +1,3 @@
-const { bookingSwaggerTags, bookingSwaggerPaths } = require("./bookingSwaggerPaths");
 const baseUrl = process.env.BASE_URL || "/api/v1";
 
 const swaggerSpec = {
@@ -7,7 +6,7 @@ const swaggerSpec = {
     title: "Rent Nest — Commercial Property & Rental Management API",
     version: "2.0.0",
     description:
-      "Enterprise-grade REST API for **Rent Nest** featuring Redis read-through caching, Dual Identifier Auth (Email or Phone + strict regex + 6-char password gate), 48-Unit Building Matrix (`A-101` to `L-1204`), Fixed Unit Rent enforcement, SSLCommerz Online Payment Gateway, and 2-Stage (Due Day + 10th of the Month) Overdue & Reminder Automation.",
+      "Enterprise-grade REST API for **Rent Nest** featuring Redis read-through caching, Dual Identifier Auth (Email or Phone + strict regex + 6-char password gate), 48-Unit Building Matrix (`A-101` to `L-1204`), Fixed Unit Rent enforcement, SSLCommerz Online Payment Gateway, scheduled checkout notifications, and 2-Stage (Due Day + 10th of the Month) Overdue & Reminder Automation.",
     contact: {
       name: "Rent Nest Engineering",
     },
@@ -59,7 +58,9 @@ const swaggerSpec = {
       description:
         "Building Announcements & Resident Comments (Frontend: NoticesPage, NoticeDetailPage)",
     },
-      ...bookingSwaggerTags,
+    { name: "Public Booking", description: "Guest-facing property, categories, availability, quotes, booking lifecycle, and contact form (no login required)" },
+    { name: "Booking Payments", description: "SSLCommerz online payment initialization, validation callbacks, and IPN for bookings" },
+    { name: "Admin Bookings & Property", description: "Admin management for property settings, room categories, bookings, maintenance blocks, calendar, stats, and contact messages" },
   ],
   components: {
     securitySchemes: {
@@ -727,6 +728,15 @@ const swaggerSpec = {
         responses: { 200: { description: "Assigned unit details" } },
       },
     },
+    "/unit/single-unit/{id}": {
+      get: {
+        tags: ["Units"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get a unit by ID for an approved tenant or admin",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Unit details" }, 404: { description: "Unit not found" } },
+      },
+    },
     "/payment/submit": {
       post: {
         tags: ["Payments & SSLCommerz"],
@@ -773,8 +783,37 @@ const swaggerSpec = {
         summary:
           "SSLCommerz Success Callback — Auto-verifies payment, emails receipt, and redirects to frontend",
         responses: {
-          302: { description: "Redirects to /tenant/payments?ssl=success" },
+          302: { description: "Verifies and settles payment, then redirects to /tenant/payments?ssl=success&paymentId={id}&month={YYYY-MM}" },
         },
+      },
+      get: {
+        tags: ["Payments & SSLCommerz"],
+        summary: "SSLCommerz success callback for GET based gateway responses",
+        responses: { 302: { description: "Verifies and settles payment, then redirects with paymentId and month" } },
+      },
+    },
+    "/payments/subscription/fail": {
+      post: {
+        tags: ["Payments & SSLCommerz"],
+        summary: "SSLCommerz rent payment failure callback",
+        responses: { 302: { description: "Redirects to /tenant/payments?ssl=failed" } },
+      },
+      get: {
+        tags: ["Payments & SSLCommerz"],
+        summary: "SSLCommerz rent payment failure callback for GET responses",
+        responses: { 302: { description: "Redirects to /tenant/payments?ssl=failed" } },
+      },
+    },
+    "/payments/subscription/cancel": {
+      post: {
+        tags: ["Payments & SSLCommerz"],
+        summary: "SSLCommerz rent payment cancellation callback",
+        responses: { 302: { description: "Redirects to /tenant/payments?ssl=cancelled" } },
+      },
+      get: {
+        tags: ["Payments & SSLCommerz"],
+        summary: "SSLCommerz rent payment cancellation callback for GET responses",
+        responses: { 302: { description: "Redirects to /tenant/payments?ssl=cancelled" } },
       },
     },
     "/payment/my-payments": {
@@ -966,6 +1005,15 @@ const swaggerSpec = {
         responses: { 200: { description: "All maintenance requests" } },
       },
     },
+    "/maintenance/single/{id}": {
+      get: {
+        tags: ["Maintenance"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get a maintenance request detail for its tenant",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Maintenance request details" }, 404: { description: "Request not found" } },
+      },
+    },
     "/maintenance/update/{id}": {
       patch: {
         tags: ["Maintenance"],
@@ -1025,6 +1073,24 @@ const swaggerSpec = {
         responses: { 200: { description: "Notice details" } },
       },
     },
+    "/notice/update/{id}": {
+      patch: {
+        tags: ["Notices"],
+        security: [{ cookieAuth: [] }],
+        summary: "Update a building notice (admin only)",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Notice updated" } },
+      },
+    },
+    "/notice/del/{id}": {
+      delete: {
+        tags: ["Notices"],
+        security: [{ cookieAuth: [] }],
+        summary: "Delete a building notice (admin only)",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Notice deleted" } },
+      },
+    },
     "/notice/create": {
       post: {
         tags: ["Notices"],
@@ -1049,7 +1115,380 @@ const swaggerSpec = {
         responses: { 201: { description: "Comment added" } },
       },
     },
-    ...bookingSwaggerPaths,
+    "/notice/del-comment/{id}/{commentId}": {
+      delete: {
+        tags: ["Notices"],
+        security: [{ cookieAuth: [] }],
+        summary: "Delete own comment or moderate a notice comment",
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+          { name: "commentId", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Comment deleted" } },
+      },
+    },
+    "/public/property": {
+      get: {
+        tags: ["Public Booking"],
+        summary: "Get public property configuration, fees, policies, and contact info [Cached 60s]",
+        responses: { 200: { description: "Property settings" } },
+      },
+    },
+    "/public/categories": {
+      get: {
+        tags: ["Public Booking"],
+        summary: "List active apartment categories (excludes internal tier) [Cached 60s]",
+        responses: { 200: { description: "Active categories list" } },
+      },
+    },
+    "/public/categories/{slug}": {
+      get: {
+        tags: ["Public Booking"],
+        summary: "Get single active category with bookable units [Cached 60s]",
+        parameters: [{ name: "slug", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Category detail and units" }, 404: { description: "Not found" } },
+      },
+    },
+    "/public/availability": {
+      get: {
+        tags: ["Public Booking"],
+        summary: "Search live unit availability, full unitStatuses grid, and per-category statusCounts (no cache)",
+        parameters: [
+          { name: "checkIn", in: "query", required: true, schema: { type: "string", example: "2027-01-10" } },
+          { name: "checkOut", in: "query", required: true, schema: { type: "string", example: "2027-01-13" } },
+          { name: "guests", in: "query", schema: { type: "integer", default: 1 } },
+          { name: "category", in: "query", schema: { type: "string" } },
+          { name: "floor", in: "query", schema: { type: "string" } },
+        ],
+        responses: {
+          200: {
+            description: "Available units, calculated quotes, unitStatuses[] grid across all active-category units, and per-category statusCounts { available, held, booked, unavailable, total }",
+          },
+        },
+      },
+    },
+    "/public/units/{id}/calendar": {
+      get: {
+        tags: ["Public Booking"],
+        summary: "Get per-day unit availability calendar (available/held/booked/unavailable)",
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string" } },
+          { name: "from", in: "query", schema: { type: "string" } },
+          { name: "to", in: "query", schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Daily calendar statuses" } },
+      },
+    },
+    "/public/quote": {
+      post: {
+        tags: ["Public Booking"],
+        summary: "Calculate server-side pricing quote (nightly, weekly 7+, monthly 30+)",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["checkIn", "checkOut"],
+                properties: {
+                  unitId: { type: "string" },
+                  categorySlug: { type: "string" },
+                  checkIn: { type: "string", example: "2027-01-10" },
+                  checkOut: { type: "string", example: "2027-01-17" },
+                  adults: { type: "integer", default: 2 },
+                  children: { type: "integer", default: 0 },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: "Server-computed pricing quote" } },
+      },
+    },
+    "/public/bookings": {
+      post: {
+        tags: ["Public Booking"],
+        summary: "Create guest booking request (atomic double-booking lock on UnitNight)",
+        responses: { 201: { description: "Booking created" }, 409: { description: "Dates conflict / already occupied" } },
+      },
+    },
+    "/public/bookings/lookup": {
+      post: {
+        tags: ["Public Booking"],
+        summary: "Look up booking by code + guest email or phone",
+        responses: { 200: { description: "Booking details" }, 404: { description: "Not found or mismatch" } },
+      },
+    },
+    "/public/bookings/{code}/status": {
+      get: {
+        tags: ["Public Booking"],
+        summary: "Fetch sanitized booking status and payment summary using a signed status token",
+        parameters: [
+          { name: "code", in: "path", required: true, schema: { type: "string" } },
+          { name: "token", in: "query", required: true, schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Booking details and payments summary" }, 404: { description: "Not found or invalid token" } },
+      },
+    },
+    "/public/bookings/{code}/cancel": {
+      post: {
+        tags: ["Public Booking"],
+        summary: "Guest cancel booking (verifies email/phone and releases UnitNight slots)",
+        parameters: [{ name: "code", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Booking cancelled" } },
+      },
+    },
+    "/public/bookings/{code}/invoice": {
+      get: {
+        tags: ["Public Booking"],
+        summary: "Get structured booking invoice data (requires email or phone query param)",
+        parameters: [
+          { name: "code", in: "path", required: true, schema: { type: "string" } },
+          { name: "email", in: "query", schema: { type: "string" } },
+          { name: "phone", in: "query", schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Invoice payload" } },
+      },
+    },
+    "/public/bookings/{code}/pay": {
+      post: {
+        tags: ["Booking Payments"],
+        summary: "Initialize SSLCommerz payment session for an approved booking",
+        parameters: [{ name: "code", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Gateway URL and transaction ID" } },
+      },
+    },
+    "/public/my-bookings": {
+      get: {
+        tags: ["Public Booking"],
+        security: [{ cookieAuth: [] }],
+        summary: "List the signed-in tenant's bookings and signed status tokens",
+        responses: { 200: { description: "Bookings associated with the tenant account" } },
+      },
+    },
+    "/public/contact": {
+      post: {
+        tags: ["Public Booking"],
+        summary: "Submit public contact/inquiry message",
+        responses: { 201: { description: "Message submitted" } },
+      },
+    },
+    "/payments/booking/success": {
+      post: {
+        tags: ["Booking Payments"],
+        summary: "SSLCommerz booking success callback (server-validates val_id, amount, tran_id, currency)",
+        responses: { 302: { description: "Redirects to frontend booking status page" } },
+      },
+    },
+    "/payments/booking/ipn": {
+      post: {
+        tags: ["Booking Payments"],
+        summary: "Dedicated SSLCommerz booking IPN webhook (idempotent JSON response)",
+        responses: { 200: { description: "IPN processed" } },
+      },
+    },
+    "/payments/booking/fail": {
+      post: {
+        tags: ["Booking Payments"],
+        summary: "SSLCommerz booking failure callback (keeps booking approved for retry)",
+        responses: { 302: { description: "Redirects to frontend with failed status" } },
+      },
+    },
+    "/payments/booking/cancel": {
+      post: {
+        tags: ["Booking Payments"],
+        summary: "SSLCommerz booking cancellation callback",
+        responses: { 302: { description: "Redirects to frontend with cancelled status" } },
+      },
+    },
+    "/admin/property": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get full property settings",
+        responses: { 200: { description: "Property settings" } },
+      },
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Update property settings, fees, approvalMode, hold hours, policies",
+        responses: { 200: { description: "Updated property settings" } },
+      },
+    },
+    "/admin/categories": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "List all categories (including inactive and internal tier)",
+        responses: { 200: { description: "Categories list" } },
+      },
+      post: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Create room category with optional images",
+        responses: { 201: { description: "Category created" } },
+      },
+    },
+    "/admin/categories/{id}": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get single category by ID or slug",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Category details" } },
+      },
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Update category details and images",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Category updated" } },
+      },
+      delete: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Delete category (when no units are assigned)",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Category deleted" } },
+      },
+    },
+    "/admin/bookings": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "List and filter bookings; includes checkoutDue after the property's local checkout time",
+        responses: { 200: { description: "Paginated bookings" } },
+      },
+      post: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Create manual booking as admin",
+        responses: { 201: { description: "Manual booking created" } },
+      },
+    },
+    "/admin/bookings/stats": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get booking occupancy rate, revenue, status breakdown, and category metrics",
+        parameters: [
+          { name: "from", in: "query", schema: { type: "string" } },
+          { name: "to", in: "query", schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "Booking analytics" } },
+      },
+    },
+    "/admin/bookings/{id}": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get booking detail by ID or code",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Booking details" } },
+      },
+    },
+    "/admin/bookings/{id}/invoice": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get booking invoice JSON for admin",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Booking invoice" } },
+      },
+    },
+    "/admin/bookings/{id}/approve": {
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Approve pending booking and start payment hold timer",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Booking approved" } },
+      },
+    },
+    "/admin/bookings/{id}/reject": {
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Reject booking and release UnitNight slots",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Booking rejected" } },
+      },
+    },
+    "/admin/bookings/{id}/cancel": {
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Cancel booking as admin (marks refund_due if paid) and release nights",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Booking cancelled" } },
+      },
+    },
+    "/admin/bookings/{id}/check-in": {
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Check in a confirmed booking",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Checked in" } },
+      },
+    },
+    "/admin/bookings/{id}/check-out": {
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Check out a checked-in booking and mark completed",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Checked out" } },
+      },
+    },
+    "/admin/bookings/{id}/mark-paid": {
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Manually mark booking paid and confirm reservation",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Marked paid and confirmed" } },
+      },
+    },
+    "/admin/blocks": {
+      post: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Create maintenance block dates for a unit",
+        responses: { 201: { description: "Maintenance block created" } },
+      },
+      delete: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Remove maintenance block dates for a unit",
+        responses: { 200: { description: "Maintenance block removed" } },
+      },
+    },
+    "/admin/calendar": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get building-wide occupancy calendar matrix",
+        responses: { 200: { description: "Building calendar matrix" } },
+      },
+    },
+    "/admin/contact-messages": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "List guest contact messages",
+        responses: { 200: { description: "Contact messages" } },
+      },
+    },
+    "/admin/contact-messages/{id}": {
+      patch: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Update contact message status/admin note",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Message updated" } },
+      },
+    },
   },
 };
 

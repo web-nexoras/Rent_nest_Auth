@@ -17,6 +17,7 @@ const getProfile = asyncHandler(async (req, res) => {
         occupation: 1,
         approvalStatus: 1,
         assignedUnit: 1,
+        leaseExpiresAt: 1,
         isVerified: 1,
         isActive: 1,
       },

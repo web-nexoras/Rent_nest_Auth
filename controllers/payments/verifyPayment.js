@@ -4,6 +4,7 @@ const paymentSchema = require("../../models/paymentSchema");
 const authSchema = require("../../models/authSchema");
 const unitSchema = require("../../models/unitSchema");
 const { sendNoticeEmail } = require("../../helpers/email/mailService");
+const { extendTenantLease } = require("../../helpers/tenants/extendTenantLease");
 
 // Verify a pending payment atomically. A double click cannot process the same
 // payment twice because findOneAndUpdate only matches documents still in
@@ -41,6 +42,8 @@ const verifyPayment = asyncHandler(async (req, res) => {
       message: `This payment is already ${existing.status}`,
     });
   }
+
+  await extendTenantLease(payment.tenant, payment.unit);
 
   const [tenant, unit] = await Promise.all([
     authSchema.findById(payment.tenant).select("name email"),

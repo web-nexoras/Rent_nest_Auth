@@ -72,7 +72,7 @@ const assignTenant = asyncHandler(async (req, res) => {
 
   // B9: refuse to permanently assign if the unit has future short-stay
   // bookings by other people (UnitNight records).
-  const conflict = await checkFutureBookingConflict(unit._id, tenant._id);
+  const conflict = await checkFutureBookingConflict(unit._id, tenant._id, tenant.email);
   if (conflict.conflict) {
     return res.status(409).json({
       success: false,
@@ -102,6 +102,7 @@ const assignTenant = asyncHandler(async (req, res) => {
   }
 
   tenant.assignedUnit = unit._id;
+  tenant.leaseExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
   try {
     await tenant.save();

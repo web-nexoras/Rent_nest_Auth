@@ -4,6 +4,7 @@ const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { isValidDateStr } = require("../../helpers/booking/dates");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
 const { parsePagination } = require("../../helpers/pagination");
+const { isCheckOutDue } = require("../../helpers/booking/checkOutReminderService");
 
 // GET /api/v1/admin/bookings
 const getAdminBookings = asyncHandler(async (req, res) => {
@@ -33,6 +34,7 @@ const getAdminBookings = asyncHandler(async (req, res) => {
   const [bookings, total] = await Promise.all([
     bookingSchema
       .find(filter)
+      .populate("property", "timezone checkOutTime")
       .populate("unit", "unitNumber floor floorLevel view")
       .populate("category", "name slug")
       .sort({ createdAt: -1 })
@@ -48,7 +50,10 @@ const getAdminBookings = asyncHandler(async (req, res) => {
     limit,
     total,
     pages: Math.ceil(total / limit) || 1,
-    bookings,
+    bookings: bookings.map((booking) => ({
+      ...booking,
+      checkoutDue: booking.status === "checked_in" && isCheckOutDue(booking, new Date()),
+    })),
   });
 });
 

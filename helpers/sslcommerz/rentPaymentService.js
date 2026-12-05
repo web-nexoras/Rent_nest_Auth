@@ -4,6 +4,7 @@ const unitSchema = require("../../models/unitSchema");
 const { verifySslGatewayPayload } = require("./sslCommerzService");
 const { sendNoticeEmail } = require("../email/mailService");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const { extendTenantLease } = require("../tenants/extendTenantLease");
 
 const findPaymentFromCallback = async (data = {}) => {
   const tranId = data.tran_id || data.transactionId;
@@ -54,6 +55,7 @@ const verifyAndSettleRentPayment = async ({ data = {} }) => {
   };
 
   await payment.save();
+  await extendTenantLease(payment.tenant, payment.unit);
   await invalidateCache("admin", "units", "payments", "tenant");
 
   const [tenant, unit] = await Promise.all([

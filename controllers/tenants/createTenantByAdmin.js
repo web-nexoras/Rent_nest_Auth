@@ -112,6 +112,7 @@ const createTenantByAdmin = asyncHandler(async (req, res) => {
     approvalStatus: "approved",
     isActive: true,
     assignedUnit: unitDoc ? unitDoc._id : null,
+    leaseExpiresAt: unitDoc ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) : null,
     nidNumber: nidNumber?.trim() || "",
     occupation: occupation?.trim() || "",
     presentAddress: presentAddress?.trim() || "",

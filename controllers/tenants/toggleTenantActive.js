@@ -45,6 +45,7 @@ const toggleTenantActive = asyncHandler(async (req, res) => {
   if (!tenant.isActive && tenant.assignedUnit) {
     await releaseUnit(tenant.assignedUnit);
     tenant.assignedUnit = null;
+    tenant.leaseExpiresAt = null;
   }
 
   await tenant.save();

@@ -57,6 +57,10 @@ const authSchema = new mongoose.Schema(
       ref: "Unit",
       default: null,
     },
+    leaseExpiresAt: {
+      type: Date,
+      default: null,
+    },
     isActive: {
       type: Boolean,
       default: true,
