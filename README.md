@@ -172,8 +172,8 @@ Rent_nest_Auth/
 
 Start the backend server and open Swagger UI in your browser to inspect schemas and test all 48 endpoints interactively:
 
-- **Swagger UI:** `http://localhost:5000/api-docs` (or `http://localhost:5000/api/v1/docs`)
-- **OpenAPI JSON Spec:** `http://localhost:5000/api-docs.json`
+- **Swagger UI:** `https://rent-nest-auth.onrender.com/api-docs` (or `https://rent-nest-auth.onrender.com/api/v1/docs`)
+- **OpenAPI JSON Spec:** `https://rent-nest-auth.onrender.com/api-docs.json`
 
 ---
 
