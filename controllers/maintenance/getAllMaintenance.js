@@ -1,7 +1,6 @@
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const maintenanceSchema = require("../../models/maintenanceSchema");
 
-
 const getAllMaintenance = asyncHandler(async (req, res) => {
   const { status, category } = req.query;
 
@@ -14,7 +13,6 @@ const getAllMaintenance = asyncHandler(async (req, res) => {
         message: "Invalid maintenance status",
       });
     }
-
     filter.status = status;
   }
 
@@ -25,15 +23,23 @@ const getAllMaintenance = asyncHandler(async (req, res) => {
         message: "Invalid maintenance category",
       });
     }
-
     filter.category = category;
   }
 
-  const maintenanceRequests = await maintenanceSchema
+  const rows = await maintenanceSchema
     .find(filter)
     .populate("tenant", "name email phone profileImage")
-    .populate("unit", "unitNumber floor rentAmount")
-    .sort({ createdAt: -1 });
+    .populate("unit", "unitNumber floor")
+    .populate("booking", "code checkIn checkOut status guest")
+    .sort({ createdAt: -1 })
+    .lean();
+
+  const maintenanceRequests = rows.map((row) => ({
+    ...row,
+    unitNumber: row.unit?.unitNumber || "",
+    bookingCode: row.booking?.code || "",
+    guestName: row.booking?.guest?.name || row.tenant?.name || "",
+  }));
 
   return res.status(200).json({
     success: true,
@@ -42,6 +48,4 @@ const getAllMaintenance = asyncHandler(async (req, res) => {
   });
 });
 
-module.exports = {
-  getAllMaintenance
-};
+module.exports = { getAllMaintenance };

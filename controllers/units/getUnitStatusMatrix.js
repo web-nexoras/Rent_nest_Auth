@@ -1,36 +1,46 @@
 const unitSchema = require("../../models/unitSchema");
-const paymentSchema = require("../../models/paymentSchema");
-const rentReminderSchema = require("../../models/rentReminderSchema");
+const unitNightSchema = require("../../models/unitNightSchema");
+const bookingSchema = require("../../models/bookingSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
-const { getCurrentMonth, isValidMonth } = require("../../helpers/month");
+const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
+const { getOrInitProperty } = require("../../helpers/property/propertyService");
+const { getTodayInTimezone, isValidDateStr } = require("../../helpers/booking/dates");
 
-// Live occupancy, payment, and 10th-of-month overdue matrix across all building units
+/**
+ * Live unit matrix derived from Unit + UnitNight + Booking for the target date (defaults to today).
+ * Status per unit: available | held | booked | in_stay | maintenance
+ */
 const getUnitStatusMatrix = asyncHandler(async (req, res) => {
-  const month = req.query.month || getCurrentMonth();
+  await expireStaleBookings();
+  const property = await getOrInitProperty();
+  const tz = property.timezone || "Asia/Dhaka";
+  const today = getTodayInTimezone(tz);
+  const date =
+    typeof req.query.date === "string" && isValidDateStr(req.query.date.trim())
+      ? req.query.date.trim()
+      : today;
 
-  if (!isValidMonth(month)) {
-    return res.status(400).json({
-      success: false,
-      message: "Month must be in YYYY-MM format",
-    });
-  }
-
-  const [units, payments, reminders] = await Promise.all([
+  const [units, nightsOnDate, activeInStayBookings] = await Promise.all([
     unitSchema
       .find({})
-      .populate("assignedTenant", "name email phone nidNumber occupation isActive")
+      .populate("category", "name slug nightlyRate")
       .lean(),
-    paymentSchema
-      .find({ month })
-      .select("unit tenant amount status paymentMethod transactionId paidAt verifiedAt")
+    unitNightSchema
+      .find({ date })
+      .populate({
+        path: "booking",
+        select: "code status guest.name checkIn checkOut nights paymentStatus pricing.total",
+      })
       .lean(),
-    rentReminderSchema
-      .find({ month })
-      .select("tenant sentAt reminderCount lastStage")
+    bookingSchema
+      .find({
+        status: "checked_in",
+        checkIn: { $lte: date },
+      })
+      .select("unit code status guest.name checkIn checkOut nights paymentStatus pricing.total")
       .lean(),
   ]);
 
-  // Natural sort: A-101 .. L-1204
   units.sort((a, b) =>
     String(a.unitNumber).localeCompare(String(b.unitNumber), undefined, {
       numeric: true,
@@ -38,86 +48,68 @@ const getUnitStatusMatrix = asyncHandler(async (req, res) => {
     }),
   );
 
-  const paymentByUnitAndTenant = new Map(
-    payments.map((p) => [`${String(p.unit)}:${String(p.tenant)}`, p]),
-  );
-  const reminderByTenant = new Map(reminders.map((r) => [String(r.tenant), r]));
+  const nightByUnit = new Map();
+  for (const row of nightsOnDate) {
+    nightByUnit.set(String(row.unit), row);
+  }
+  const inStayByUnit = new Map();
+  for (const b of activeInStayBookings) {
+    if (b.unit) inStayByUnit.set(String(b.unit), b);
+  }
 
-  const now = new Date();
-  const currentMonthStr = getCurrentMonth();
-  const isPastMonth = month < currentMonthStr;
-  const isCurrentMonth = month === currentMonthStr;
-  const dayOfMonth = now.getDate();
-  const isPast10th = isPastMonth || (isCurrentMonth && dayOfMonth > 10);
-
-  let vacantCount = 0;
-  let occupiedCount = 0;
-  let paidCount = 0;
-  let pendingCount = 0;
-  let unpaidCount = 0;
-  let overdueCount = 0;
-  let expectedRevenue = 0;
-  let collectedRevenue = 0;
+  const counts = {
+    available: 0,
+    held: 0,
+    booked: 0,
+    in_stay: 0,
+    maintenance: 0,
+  };
 
   const matrix = units.map((unit) => {
-    const isOccupied = Boolean(unit.assignedTenant);
-    if (!isOccupied) {
-      vacantCount += 1;
-      return {
-        ...unit,
-        occupancyStatus: "vacant",
-        paymentStatus: "vacant",
-        isOverdue: false,
-        isPastDueDay: false,
-        payment: null,
-        reminder: null,
-      };
+    const unitId = String(unit._id);
+    const night = nightByUnit.get(unitId) || null;
+    const inStayBooking = inStayByUnit.get(unitId) || null;
+    const nightBooking = night?.kind === "booking" ? night.booking : null;
+
+    let status = "available";
+    let reason = null;
+    let activeBooking = null;
+    let blockReason = null;
+
+    if (!unit.isBookable || night?.kind === "block") {
+      status = "maintenance";
+      reason = !unit.isBookable ? "not_bookable" : "maintenance_block";
+      blockReason = night?.blockReason || (!unit.isBookable ? "Disabled" : "Maintenance");
+    } else if (inStayBooking || nightBooking?.status === "checked_in") {
+      status = "in_stay";
+      activeBooking = inStayBooking || nightBooking;
+    } else if (nightBooking?.status === "confirmed") {
+      status = "booked";
+      activeBooking = nightBooking;
+    } else if (nightBooking?.status === "approved" || nightBooking?.status === "pending") {
+      status = "held";
+      activeBooking = nightBooking;
     }
 
-    occupiedCount += 1;
-    expectedRevenue += Number(unit.rentAmount || 0);
-
-    const payment =
-      paymentByUnitAndTenant.get(`${String(unit._id)}:${String(unit.assignedTenant._id)}`) || null;
-    const reminder = reminderByTenant.get(String(unit.assignedTenant._id)) || null;
-    const dueDay = unit.rentDueDay || 5;
-    const isPastDueDay = isPastMonth || (isCurrentMonth && dayOfMonth > dueDay);
-
-    let paymentStatus = "unpaid";
-    let isOverdue = false;
-
-    if (payment?.status === "verified") {
-      paymentStatus = "paid";
-      paidCount += 1;
-      collectedRevenue += Number(payment.amount || unit.rentAmount || 0);
-    } else if (payment?.status === "pending") {
-      paymentStatus = "pending";
-      pendingCount += 1;
-    } else {
-      unpaidCount += 1;
-      if (isPast10th) {
-        paymentStatus = "overdue";
-        isOverdue = true;
-        overdueCount += 1;
-      } else if (isPastDueDay) {
-        paymentStatus = "due_alert";
-      } else {
-        paymentStatus = "due";
-      }
-    }
+    counts[status] += 1;
 
     return {
       ...unit,
-      occupancyStatus: "occupied",
-      paymentStatus,
-      isOverdue,
-      isPastDueDay,
-      payment,
-      reminder: reminder
+      status,
+      occupancyStatus: status,
+      reason,
+      blockReason,
+      booking: activeBooking
         ? {
-            sentAt: reminder.sentAt,
-            reminderCount: reminder.reminderCount || 1,
-            lastStage: reminder.lastStage || "due_alert",
+            _id: activeBooking._id,
+            code: activeBooking.code,
+            status: activeBooking.status,
+            guestName: activeBooking.guest?.name || "",
+            checkIn: activeBooking.checkIn,
+            checkOut: activeBooking.checkOut,
+            nights: activeBooking.nights,
+            paymentStatus: activeBooking.paymentStatus,
+            total: activeBooking.pricing?.total || 0,
           }
         : null,
     };
@@ -125,20 +117,16 @@ const getUnitStatusMatrix = asyncHandler(async (req, res) => {
 
   return res.status(200).json({
     success: true,
-    month,
-    isPast10th,
-    dayOfMonth,
+    date,
     summary: {
       totalUnits: units.length,
-      vacantUnits: vacantCount,
-      occupiedUnits: occupiedCount,
-      paidUnits: paidCount,
-      pendingUnits: pendingCount,
-      unpaidUnits: unpaidCount,
-      overdueUnits: overdueCount,
-      expectedRevenue,
-      collectedRevenue,
-      outstandingRevenue: Math.max(0, expectedRevenue - collectedRevenue),
+      availableUnits: counts.available,
+      heldUnits: counts.held,
+      bookedUnits: counts.booked,
+      inStayUnits: counts.in_stay,
+      maintenanceUnits: counts.maintenance,
+      vacantUnits: counts.available,
+      occupiedUnits: counts.in_stay + counts.booked,
     },
     units: matrix,
   });

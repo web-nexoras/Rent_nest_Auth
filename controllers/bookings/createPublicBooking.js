@@ -22,7 +22,6 @@ const {
 const { parseNumber } = require("../../helpers/numbers");
 const { invalidateCache } = require("../../middlewares/redisCache");
 const {
-  sendBookingSubmittedEmails,
   sendBookingApprovedEmail,
 } = require("../../helpers/email/bookingEmails");
 const {
@@ -118,10 +117,10 @@ const createPublicBooking = asyncHandler(async (req, res) => {
   if (!unit) {
     return res.status(404).json({ success: false, message: "Unit not found" });
   }
-  if (!unit.isBookable || unit.assignedTenant) {
+  if (!unit.isBookable) {
     return res.status(409).json({
       success: false,
-      message: "This unit is currently unavailable for short-term booking",
+      message: "This unit is currently unavailable for booking",
     });
   }
 
@@ -175,8 +174,8 @@ const createPublicBooking = asyncHandler(async (req, res) => {
       success: true,
       message:
         existingActive.status === "approved"
-          ? "Booking approved. Please complete payment before the hold expires."
-          : "Booking request submitted. Awaiting admin approval.",
+          ? "Suite held for payment. Please complete payment before the hold expires."
+          : "Legacy pending booking found.",
       statusToken: signStatusToken(existingActive.code),
       booking: sanitizeBookingForGuest({
         ...existingActive,
@@ -230,22 +229,11 @@ const createPublicBooking = asyncHandler(async (req, res) => {
 
   const nightsList = enumerateNights(dateCheck.checkIn, dateCheck.checkOut);
   const now = new Date();
-  const isInstantMode = property.approvalMode === "instant";
-
-  let initialStatus = "pending";
-  let approvedAt = null;
-  let expiresAt = null;
-
-  if (isInstantMode) {
-    initialStatus = "approved";
-    approvedAt = now;
-    const rawHoldMinutes = Number(property.paymentHoldMinutes || 30);
-    const paymentHoldMinutes = Math.min(1440, Math.max(5, rawHoldMinutes));
-    expiresAt = new Date(now.getTime() + paymentHoldMinutes * 60 * 1000);
-  } else {
-    const pendingHoldHours = Number(property.pendingHoldHours || 24);
-    expiresAt = new Date(now.getTime() + pendingHoldHours * 60 * 60 * 1000);
-  }
+  const initialStatus = "approved";
+  const approvedAt = now;
+  const rawHoldMinutes = Number(property.paymentHoldMinutes || 30);
+  const paymentHoldMinutes = Math.min(1440, Math.max(5, rawHoldMinutes));
+  const expiresAt = new Date(now.getTime() + paymentHoldMinutes * 60 * 1000);
 
   const snapshots = buildBookingSnapshotFields({ unit, category });
 
@@ -292,9 +280,7 @@ const createPublicBooking = asyncHandler(async (req, res) => {
         statusHistory: [
           {
             status: initialStatus,
-            note: isInstantMode
-              ? "Booking created and auto-approved (instant mode)"
-              : "Booking request submitted by guest",
+            note: "Booking created and held for payment",
             actor: "guest",
             at: now,
           },
@@ -341,21 +327,13 @@ const createPublicBooking = asyncHandler(async (req, res) => {
 
   await invalidateCache("admin", "units", "public");
 
-  if (isInstantMode) {
-    sendBookingApprovedEmail({ booking, unit, category, property }).catch(
-      () => {},
-    );
-  } else {
-    sendBookingSubmittedEmails({ booking, unit, category, property }).catch(
-      () => {},
-    );
-  }
+  sendBookingApprovedEmail({ booking, unit, category, property }).catch(
+    () => {},
+  );
 
   const statusToken = signStatusToken(booking.code);
 
-  const responseMessage = isInstantMode
-    ? "Booking approved. Please complete payment before the hold expires."
-    : "Booking request submitted. Awaiting admin approval.";
+  const responseMessage = "Suite held for payment. Please complete payment before the hold expires.";
 
   return res.status(201).json({
     success: true,

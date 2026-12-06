@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const unitSchema = require("../../models/unitSchema");
+const bookingSchema = require("../../models/bookingSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { destroyFromCloudinary } = require("../../helpers/cloudinary/cloudinaryUtils");
 
@@ -22,10 +23,15 @@ const deleteUnit = asyncHandler(async (req, res) => {
     });
   }
 
-  if (unit.assignedTenant || unit.status === "occupied") {
+  const hasActiveBooking = await bookingSchema.exists({
+    unit: unit._id,
+    status: { $in: ["pending", "approved", "confirmed", "checked_in"] },
+  });
+
+  if (hasActiveBooking) {
     return res.status(400).json({
       success: false,
-      message: "Cannot delete an occupied unit. Remove the tenant first.",
+      message: "Cannot delete a unit with active or upcoming bookings.",
     });
   }
 

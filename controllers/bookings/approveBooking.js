@@ -49,7 +49,7 @@ const approveBooking = asyncHandler(async (req, res) => {
     const current = await bookingSchema.findById(existing._id).select("status").lean();
     return res.status(409).json({
       success: false,
-      message: `Only pending bookings can be approved (current status: ${current?.status || existing.status})`,
+      message: `Only legacy pending bookings can be approved (current status: ${current?.status || existing.status})`,
     });
   }
 

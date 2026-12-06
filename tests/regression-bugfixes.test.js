@@ -14,7 +14,6 @@ process.env.CLIENT_URL = "http://localhost:3000,https://rent-nest.example.org";
 
 const { app } = require("../server");
 const { resetTestBookingData } = require("./helpers/testFixtures");
-const { verifyAndSettleRentPayment } = require("../helpers/sslcommerz/rentPaymentService");
 const {
   invalidatePropertyCache,
   isLongTermRentalEnabled,
@@ -25,7 +24,6 @@ const authSchema = require("../models/authSchema");
 const propertySchema = require("../models/propertySchema");
 const categorySchema = require("../models/categorySchema");
 const unitSchema = require("../models/unitSchema");
-const paymentSchema = require("../models/paymentSchema");
 
 let mongoServer;
 let httpServer;
@@ -63,7 +61,6 @@ describe("Final Bugfix Regression Tests", () => {
       propertySchema.syncIndexes(),
       categorySchema.syncIndexes(),
       unitSchema.syncIndexes(),
-      paymentSchema.syncIndexes(),
       authSchema.syncIndexes(),
     ]);
 
@@ -82,7 +79,7 @@ describe("Final Bugfix Regression Tests", () => {
   });
 
   beforeEach(async () => {
-    await Promise.all([paymentSchema.deleteMany({}), authSchema.deleteMany({})]);
+    await authSchema.deleteMany({});
     await resetTestBookingData();
     seededUnits = await unitSchema.find({}).sort({ unitNumber: 1 }).lean();
 
@@ -109,102 +106,7 @@ describe("Final Bugfix Regression Tests", () => {
     assert.equal(await propertySchema.countDocuments({}), 0);
   });
 
-  it("2. parallel SSLCommerz rent settlement extends lease by +30 days only once", async () => {
-    const tenant = await authSchema.create({
-      name: "Lease Tenant",
-      email: "lease.tenant@rentnest.demo",
-      phone: "01711000099",
-      password: "password123",
-      role: "tenant",
-      approvalStatus: "approved",
-      assignedUnit: seededUnits[0]._id,
-      isVerified: true,
-      isActive: true,
-      leaseExpiresAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
-    });
-    const beforeMs = tenant.leaseExpiresAt.getTime();
-
-    const payment = await paymentSchema.create({
-      tenant: tenant._id,
-      unit: seededUnits[0]._id,
-      amount: seededUnits[0].rentAmount,
-      month: "2026-12",
-      transactionId: "RN-A101-202612-RACE1",
-      paymentMethod: "SSLCommerz",
-      status: "pending",
-    });
-
-    const origFetch = global.fetch;
-    global.fetch = async (url, opts) => {
-      if (String(url).includes("validationserverAPI.php")) {
-        return new Response(
-          JSON.stringify({
-            status: "VALID",
-            tran_id: payment.transactionId,
-            amount: String(payment.amount),
-            currency: "BDT",
-            val_id: "VAL-RACE-1",
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      return origFetch(url, opts);
-    };
-
-    try {
-      const payload = {
-        tran_id: payment.transactionId,
-        val_id: "VAL-RACE-1",
-        amount: payment.amount,
-        currency: "BDT",
-      };
-      const [r1, r2] = await Promise.all([
-        verifyAndSettleRentPayment({ data: payload }),
-        verifyAndSettleRentPayment({ data: payload }),
-      ]);
-      assert.equal(r1.ok, true);
-      assert.equal(r2.ok, true);
-      assert.equal(Number(!r1.alreadyProcessed) + Number(!r2.alreadyProcessed), 1);
-
-      const updated = await authSchema.findById(tenant._id).lean();
-      const addedDays = (new Date(updated.leaseExpiresAt).getTime() - beforeMs) / (24 * 60 * 60 * 1000);
-      assert.ok(addedDays >= 29 && addedDays <= 31, `Expected +30d lease extension once, got ${addedDays}d`);
-    } finally {
-      global.fetch = origFetch;
-    }
-  });
-
-  it("3. unauthenticated rent cancel/fail callbacks cannot delete or reject manual pending payments", async () => {
-    const tenant = await authSchema.create({
-      name: "Manual Payer",
-      email: "manual.payer@rentnest.demo",
-      phone: "01711000077",
-      password: "password123",
-      role: "tenant",
-      approvalStatus: "approved",
-      assignedUnit: seededUnits[1]._id,
-      isVerified: true,
-      isActive: true,
-    });
-    const manualPay = await paymentSchema.create({
-      tenant: tenant._id,
-      unit: seededUnits[1]._id,
-      amount: seededUnits[1].rentAmount,
-      month: "2026-12",
-      transactionId: "BKASH-TXN-999",
-      paymentMethod: "bKash",
-      status: "pending",
-    });
-
-    await api(`/payments/subscription/cancel?paymentId=${manualPay._id}&tran_id=${manualPay.transactionId}`);
-    await api(`/payments/subscription/fail?paymentId=${manualPay._id}&tran_id=${manualPay.transactionId}`);
-
-    const stillPending = await paymentSchema.findById(manualPay._id).lean();
-    assert.ok(stillPending, "Manual pending payment must not be deleted");
-    assert.equal(stillPending.status, "pending");
-  });
-
-  it("4. null guest, array reset password, deactivated profile access, and unknown calendar filters are handled safely", async () => {
+  it("2. null guest, array reset password, deactivated profile access, and unknown calendar filters are handled safely", async () => {
     const badBook = await api("/public/bookings", {
       method: "POST",
       body: {

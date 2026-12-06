@@ -33,6 +33,7 @@ const { calculateBookingPricing } = require("../helpers/booking/pricing");
 const { addDays, getTodayInTimezone } = require("../helpers/booking/dates");
 const { signStatusToken, verifyStatusToken } = require("../helpers/booking/statusToken");
 const { processBookingPaymentSuccess } = require("../helpers/sslcommerz/bookingPaymentService");
+const { listPendingBookings } = require("../scripts/listPendingBookings");
 const bookingEmails = require("../helpers/email/bookingEmails");
 const { invalidateCache } = require("../middlewares/redisCache");
 
@@ -161,7 +162,7 @@ describe("Rent Nest Booking System Integration Tests", () => {
         },
       },
     );
-    await unitSchema.updateMany({}, { $set: { assignedTenant: null, status: "vacant", isBookable: true } });
+    await unitSchema.updateMany({}, { $set: { isBookable: true } });
     await resetTestBookingData();
     await invalidateCache("*");
   });
@@ -304,20 +305,54 @@ describe("Rent Nest Booking System Integration Tests", () => {
     const expiredDoc = await bookingSchema.findById(b1.json.booking._id).lean();
     assert.equal(expiredDoc.status, "expired");
 
-    // 5b. Re-book same dates -> admin reject -> releases nights
-    const b2 = await api("/public/bookings", {
-      method: "POST",
-      body: {
-        unitId: unit._id,
-        checkIn,
-        checkOut,
-        adults: 1,
-        guest: { name: "Reject Guest", email: "rej@example.com", phone: "01711110006" },
+    // 5b. Legacy pending booking -> admin reject -> releases nights
+    const legacyPending = await bookingSchema.create({
+      property: unit.property,
+      code: `RN-LEG${Date.now().toString(36).slice(-4).toUpperCase()}`,
+      unit: unit._id,
+      category: unit.category,
+      unitNumber: unit.unitNumber,
+      floor: unit.floor,
+      categoryName: "Test Suite",
+      categorySlug: "test-suite",
+      guest: { name: "Reject Guest", email: "rej@example.com", phone: "01711110006", country: "Bangladesh" },
+      adults: 1,
+      children: 0,
+      checkIn,
+      checkOut,
+      nights: 3,
+      rateType: "nightly",
+      pricing: {
+        baseNightlyRate: 1000,
+        effectiveNightlyRate: 1000,
+        nights: 3,
+        rateType: "nightly",
+        baseSubtotal: 3000,
+        discountPercent: 0,
+        discountAmount: 0,
+        subtotal: 3000,
+        cleaningFee: 0,
+        serviceCharge: 0,
+        taxAmount: 0,
+        total: 3000,
+        currency: "BDT",
       },
+      status: "pending",
+      paymentStatus: "unpaid",
+      expiresAt: new Date(Date.now() + 3600_000),
+      source: "online",
     });
-    assert.equal(b2.status, 201);
+    await unitNightSchema.insertMany([
+      { property: unit.property, unit: unit._id, date: checkIn, booking: legacyPending._id, kind: "booking" },
+      { property: unit.property, unit: unit._id, date: addDays(checkIn, 1), booking: legacyPending._id, kind: "booking" },
+      { property: unit.property, unit: unit._id, date: addDays(checkIn, 2), booking: legacyPending._id, kind: "booking" },
+    ]);
 
-    const rejRes = await api(`/admin/bookings/${b2.json.booking._id}/reject`, {
+    const pendingReport = await listPendingBookings();
+    assert.equal(pendingReport.count, 1);
+    assert.equal(pendingReport.bookings[0].code, legacyPending.code);
+
+    const rejRes = await api(`/admin/bookings/${legacyPending._id}/reject`, {
       method: "PATCH",
       cookie: adminCookie,
       body: { reason: "Unavailable" },
@@ -358,25 +393,24 @@ describe("Rent Nest Booking System Integration Tests", () => {
     assert.equal(b4.status, 201);
   });
 
-  it("6. Units with assignedTenant or maintenance blocks cannot be booked", async () => {
-    const tenantUnit = demoUnits[4];
-    const tenantUser = await authSchema.findOne({ role: "tenant" });
+  it("6. Non-bookable units or maintenance blocks cannot be booked", async () => {
+    const disabledUnit = demoUnits[4];
     await unitSchema.updateOne(
-      { _id: tenantUnit._id },
-      { $set: { assignedTenant: tenantUser._id, status: "occupied" } },
+      { _id: disabledUnit._id },
+      { $set: { isBookable: false } },
     );
 
-    const resTenant = await api("/public/bookings", {
+    const resDisabled = await api("/public/bookings", {
       method: "POST",
       body: {
-        unitId: tenantUnit._id,
+        unitId: disabledUnit._id,
         checkIn: futureDate(5),
         checkOut: futureDate(7),
         adults: 1,
-        guest: { name: "Tenant Conflict Guest", email: "g@example.com", phone: "01711110009" },
+        guest: { name: "Disabled Unit Guest", email: "g@example.com", phone: "01711110009" },
       },
     });
-    assert.equal(resTenant.status, 409);
+    assert.equal(resDisabled.status, 409);
 
     const blockUnit = demoUnits[5];
     const blockRes = await api("/admin/blocks", {
@@ -459,19 +493,8 @@ describe("Rent Nest Booking System Integration Tests", () => {
       },
     });
     assert.equal(bRes.status, 201);
-    const bookingId = bRes.json.booking._id;
+    assert.equal(bRes.json.booking.status, "approved");
     const code = bRes.json.booking.code;
-
-    // Cannot pay before approval
-    const payPending = await api(`/public/bookings/${code}/pay`, { method: "POST" });
-    assert.equal(payPending.status, 409);
-
-    // Approve booking
-    const appRes = await api(`/admin/bookings/${bookingId}/approve`, {
-      method: "PATCH",
-      cookie: adminCookie,
-    });
-    assert.equal(appRes.status, 200);
 
     // Stub SSLCommerz gateway session init and validation endpoints
     const originalFetch = globalThis.fetch;
@@ -567,7 +590,7 @@ describe("Rent Nest Booking System Integration Tests", () => {
           guest: { name: "Gateway Guest", email: "gateway@example.com", phone: "01711110012" },
         },
       });
-      await api(`/admin/bookings/${b2.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
+      assert.equal(b2.json.booking.status, "approved");
 
       mockSessionResponse = { status: "FAILED", failedreason: "Invalid credentials" };
       const payFail502 = await api(`/public/bookings/${b2.json.booking.code}/pay`, { method: "POST" });
@@ -616,7 +639,7 @@ describe("Rent Nest Booking System Integration Tests", () => {
           guest: { name: "Late Pay", email: "late@example.com", phone: "01711110013" },
         },
       });
-      await api(`/admin/bookings/${bExp.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
+      assert.equal(bExp.json.booking.status, "approved");
       const payExp = await api(`/public/bookings/${bExp.json.booking.code}/pay`, { method: "POST" });
       assert.equal(payExp.status, 200);
 
@@ -708,14 +731,16 @@ describe("Rent Nest Booking System Integration Tests", () => {
     const checkIn = futureDate(40);
     const checkOut = futureDate(42);
 
-    // Switch to instant approval mode
+    // Deprecated approvalMode is accepted silently (ignored) and omitted from public property
     const propRes = await api("/admin/property", {
       method: "PATCH",
       cookie: adminCookie,
-      body: { approvalMode: "instant" },
+      body: { approvalMode: "manual" },
     });
     assert.equal(propRes.status, 200);
-    assert.equal(propRes.json.property.approvalMode, "instant");
+    const pubProp = await api("/public/property");
+    assert.equal(pubProp.status, 200);
+    assert.equal(pubProp.json.property.approvalMode, undefined);
 
     // Availability lists unit before booking
     const availBefore = await api(`/public/availability?checkIn=${checkIn}&checkOut=${checkOut}&guests=2`);
@@ -912,7 +937,6 @@ describe("Rent Nest Booking System Integration Tests", () => {
 
     // 11e. PUBLIC_API_URL overrides SSL gateway callback URLs
     process.env.PUBLIC_API_URL = "https://api.rentnest.example.com";
-    await api(`/admin/bookings/${h1.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
     const origFetchUrlTest = globalThis.fetch;
     let capturedSuccessUrl = "";
     try {
@@ -1005,11 +1029,10 @@ describe("Rent Nest Booking System Integration Tests", () => {
     });
     assert.equal(blkRes.status, 201);
 
-    // Tenant-occupied unit
-    const tenantUser = await authSchema.findOne({ role: "tenant" });
+    // Disabled / non-bookable unit
     await unitSchema.updateOne(
       { _id: tenantUnit._id },
-      { $set: { assignedTenant: tenantUser._id, status: "occupied" } },
+      { $set: { isBookable: false } },
     );
 
     // Query with guests=4 so Compact Urban Studio (maxGuests=3) is unavailable due to capacity
@@ -1028,7 +1051,7 @@ describe("Rent Nest Booking System Integration Tests", () => {
     assert.equal(findStatus(blockedUnit._id).reason, "maintenance_block");
     assert.equal(findStatus(blockedUnit._id).pricing, null);
     assert.equal(findStatus(tenantUnit._id).status, "unavailable");
-    assert.equal(findStatus(tenantUnit._id).reason, "occupied_by_tenant");
+    assert.equal(findStatus(tenantUnit._id).reason, "not_bookable");
     assert.equal(findStatus(tenantUnit._id).pricing, null);
     assert.equal(findStatus(availableUnit._id).status, "available");
     assert.ok(findStatus(availableUnit._id).pricing?.total > 0);
@@ -1103,7 +1126,6 @@ describe("Rent Nest Booking System Integration Tests", () => {
     assert.equal(missingTok.json.message, "Booking not found or contact details do not match");
 
     // 13c. Success, fail, and cancel redirects append working &token=...
-    await api(`/admin/bookings/${bRes.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
     const origFetch13 = globalThis.fetch;
     try {
       let valPayload13 = { status: "VALID", tran_id: "", amount: 0, currency: "BDT", val_id: "" };
@@ -1229,7 +1251,6 @@ describe("Rent Nest Booking System Integration Tests", () => {
         const bookingId = bRes.json.booking._id;
         const code = bRes.json.booking.code;
 
-        await api(`/admin/bookings/${bookingId}/approve`, { method: "PATCH", cookie: adminCookie });
         const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
         assert.equal(payInit.status, 200);
 
@@ -1288,8 +1309,6 @@ describe("Rent Nest Booking System Integration Tests", () => {
     });
     assert.equal(bRes.status, 201);
     const { _id: bookingId, code } = bRes.json.booking;
-
-    await api(`/admin/bookings/${bookingId}/approve`, { method: "PATCH", cookie: adminCookie });
 
     const origFetch15 = globalThis.fetch;
     const emailMock = mock.method(bookingEmails, "sendBookingPaymentReceiptEmail", async () => true);
@@ -1422,32 +1441,84 @@ describe("Rent Nest Booking System Integration Tests", () => {
     assert.ok(second.json.statusToken);
   });
 
-  it("18. Status guards: approving an already approved booking or rejecting a confirmed one returns 409", async () => {
+  it("18. Status guards: legacy pending booking approves cleanly, while approve/reject on non-pending returns 409", async () => {
     const unit = demoUnits[23];
+    const unit2 = demoUnits[24];
+    const checkIn = futureDate(180);
+    const checkOut = futureDate(182);
+
+    // Legacy pending booking directly in DB can still be approved by admin
+    const legacyPending = await bookingSchema.create({
+      property: unit2.property,
+      code: `RN-OLD${Date.now().toString(36).slice(-4).toUpperCase()}`,
+      unit: unit2._id,
+      category: unit2.category,
+      unitNumber: unit2.unitNumber,
+      floor: unit2.floor,
+      categoryName: "Test Suite",
+      categorySlug: "test-suite",
+      guest: { name: "Legacy Pending", email: "legacy@example.com", phone: "01716660002", country: "Bangladesh" },
+      adults: 1,
+      children: 0,
+      checkIn,
+      checkOut,
+      nights: 2,
+      rateType: "nightly",
+      pricing: {
+        baseNightlyRate: 1000,
+        effectiveNightlyRate: 1000,
+        nights: 2,
+        rateType: "nightly",
+        baseSubtotal: 2000,
+        discountPercent: 0,
+        discountAmount: 0,
+        subtotal: 2000,
+        cleaningFee: 0,
+        serviceCharge: 0,
+        taxAmount: 0,
+        total: 2000,
+        currency: "BDT",
+      },
+      status: "pending",
+      paymentStatus: "unpaid",
+      expiresAt: new Date(Date.now() + 3600_000),
+      source: "online",
+    });
+
+    const approveLegacy = await api(`/admin/bookings/${legacyPending._id}/approve`, {
+      method: "PATCH",
+      cookie: adminCookie,
+    });
+    assert.equal(approveLegacy.status, 200);
+    assert.equal(approveLegacy.json.booking.status, "approved");
+
+    // Newly created booking starts as approved; both approve and reject must return 409
     const bRes = await api("/public/bookings", {
       method: "POST",
       body: {
         unitId: unit._id,
-        checkIn: futureDate(180),
-        checkOut: futureDate(182),
+        checkIn,
+        checkOut,
         adults: 1,
         guest: { name: "Guard Guest", email: "guard@example.com", phone: "01716660001" },
       },
     });
     assert.equal(bRes.status, 201);
+    assert.equal(bRes.json.booking.status, "approved");
     const bookingId = bRes.json.booking._id;
 
-    const approve1 = await api(`/admin/bookings/${bookingId}/approve`, {
+    const approveNonPending = await api(`/admin/bookings/${bookingId}/approve`, {
       method: "PATCH",
       cookie: adminCookie,
     });
-    assert.equal(approve1.status, 200);
+    assert.equal(approveNonPending.status, 409);
 
-    const approve2 = await api(`/admin/bookings/${bookingId}/approve`, {
+    const rejectApproved = await api(`/admin/bookings/${bookingId}/reject`, {
       method: "PATCH",
       cookie: adminCookie,
+      body: { reason: "Should fail 409 on non-pending" },
     });
-    assert.equal(approve2.status, 409);
+    assert.equal(rejectApproved.status, 409);
 
     const paidRes = await api(`/admin/bookings/${bookingId}/mark-paid`, {
       method: "PATCH",

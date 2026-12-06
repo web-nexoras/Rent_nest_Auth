@@ -52,34 +52,9 @@ const authSchema = new mongoose.Schema(
       enum: ["pending", "approved", "rejected"],
       default: "pending",
     },
-    assignedUnit: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Unit",
-      default: null,
-    },
-    leaseExpiresAt: {
-      type: Date,
-      default: null,
-    },
     isActive: {
       type: Boolean,
       default: true,
-    },
-    presentAddress: {
-      type: String,
-      trim: true,
-    },
-    permanentAddress: {
-      type: String,
-      trim: true,
-    },
-    nidNumber: {
-      type: String,
-      trim: true,
-    },
-    occupation: {
-      type: String,
-      trim: true,
     },
     profileImage: {
       type: String,

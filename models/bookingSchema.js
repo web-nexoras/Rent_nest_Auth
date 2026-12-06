@@ -221,6 +221,8 @@ const bookingSchema = new mongoose.Schema(
     alerts: {
       overstayAt: { type: Date, default: null },
       noShowAt: { type: Date, default: null },
+      checkoutEmailAt: { type: Date, default: null },
+      overdueAt: { type: Date, default: null },
     },
     rejectedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },

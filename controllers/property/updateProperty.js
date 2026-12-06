@@ -49,15 +49,7 @@ const updateProperty = asyncHandler(async (req, res) => {
     property.cancellationPolicy = String(body.cancellationPolicy).trim();
   }
 
-  if (body.approvalMode !== undefined) {
-    if (body.approvalMode !== "manual" && body.approvalMode !== "instant") {
-      return res.status(400).json({
-        success: false,
-        message: "approvalMode must be 'manual' or 'instant'",
-      });
-    }
-    property.approvalMode = body.approvalMode;
-  }
+  // Deprecated approvalMode is ignored if sent so legacy clients do not error.
 
   // 2. Validate numeric fee, stay-limit, and discount threshold fields
   const numberError =

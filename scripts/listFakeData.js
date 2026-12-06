@@ -26,7 +26,7 @@ async function listFakeData({ setupFilePath = null } = {}) {
       .select("_id name email role approvalStatus createdAt")
       .lean(),
     categorySchema.find({}).select("_id name slug").lean(),
-    unitSchema.find({}).select("_id unitNumber floor assignedTenant").lean(),
+    unitSchema.find({}).select("_id unitNumber floor").lean(),
   ]);
 
   let extraCategories = [];

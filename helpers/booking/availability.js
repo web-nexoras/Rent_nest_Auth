@@ -82,7 +82,6 @@ const getAvailableUnits = async ({
   const unitQuery = applyFloorFilter(
     {
       isBookable: true,
-      assignedTenant: null,
       category: { $in: activeCategories.map((c) => c._id) },
       _id: { $nin: occupiedUnitIds },
     },
@@ -177,7 +176,7 @@ const getUnitStatuses = async ({
 
   const units = await unitSchema
     .find(unitQuery)
-    .select("unitNumber category floor floorLevel view isBookable assignedTenant nightlyPremium")
+    .select("unitNumber category floor floorLevel view isBookable nightlyPremium")
     .sort({ floorLevel: 1, unitNumber: 1 })
     .lean();
 
@@ -239,9 +238,6 @@ const getUnitStatuses = async ({
     if (!unit.isBookable) {
       status = "unavailable";
       reason = "not_bookable";
-    } else if (unit.assignedTenant) {
-      status = "unavailable";
-      reason = "occupied_by_tenant";
     } else if (hasBlock) {
       status = "unavailable";
       reason = "maintenance_block";
@@ -301,11 +297,11 @@ const getUnitCalendar = async ({ unit, from, to }) => {
     return [];
   }
 
-  if (!unit.isBookable || unit.assignedTenant) {
+  if (!unit.isBookable) {
     return dates.map((date) => ({
       date,
       status: "unavailable",
-      reason: unit.assignedTenant ? "occupied_by_tenant" : "not_bookable",
+      reason: "not_bookable",
     }));
   }
 

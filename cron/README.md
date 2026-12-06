@@ -1,16 +1,5 @@
 # Scheduled jobs
 
-## Residential tenant lease expiry
-
-| File | Responsibility |
-| --- | --- |
-| `tenantLeaseExpiryCron.js` | Runs every hour in `Asia/Dhaka` and starts one expiry pass at backend startup. |
-| `../helpers/tenants/expireTenantLeases.js` | Clears both the tenant's `assignedUnit` and the unit's `assignedTenant` once the 30-day lease ends. Existing assignments without an expiry receive one 30-day migration window. |
-| `../helpers/tenants/extendTenantLease.js` | Adds 30 days after an admin-verified or SSLCommerz-verified rent payment for the tenant's currently assigned unit. |
-| `../models/authSchema.js` | Stores `leaseExpiresAt` on the tenant account. |
-
-Approvals and new assignments start a 30-day period. Each verified renewal extends from the later of the current expiry and the verification time. The job runs only after the database connection is ready.
-
 ## Guest check-out reminder
 
 The schedule is registered in `checkOutReminderCron.js` and starts from `server.js` only after the database connects.

@@ -9,6 +9,9 @@
     "setup:property": "node scripts/setupProperty.js",
     "clean:data": "node scripts/cleanData.js",
     "backfill:snapshots": "node scripts/backfillBookingSnapshots.js",
+    "list:pending": "node scripts/listPendingBookings.js",
+    "approve:verified": "node scripts/approveAllVerifiedUsers.js",
+    "export:legacy": "node scripts/exportLegacyData.js",
     "test": "node --test tests/"
   },
   "keywords": [

@@ -13,6 +13,7 @@ const {
 } = require("../../helpers/booking/dates");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
 const { applyFloorFilter } = require("../../helpers/booking/availability");
+const { computeOverdueInfo } = require("../../helpers/booking/stayService");
 
 // GET /api/v1/admin/calendar?from&to&category&floor
 const getAdminCalendar = asyncHandler(async (req, res) => {
@@ -56,7 +57,7 @@ const getAdminCalendar = asyncHandler(async (req, res) => {
   const units = await unitSchema
     .find(unitFilter)
     .populate("category", "name slug")
-    .select("unitNumber floor floorLevel view isBookable assignedTenant category")
+    .select("unitNumber floor floorLevel view isBookable category")
     .sort({ floorLevel: 1, unitNumber: 1 })
     .lean();
 
@@ -75,15 +76,16 @@ const getAdminCalendar = asyncHandler(async (req, res) => {
     nightsByUnit.get(key).set(n.date, n);
   }
 
+  const now = new Date();
   const dates = enumerateInclusiveDates(from, to);
   const matrix = units.map((unit) => {
     const unitMap = nightsByUnit.get(String(unit._id)) || new Map();
     const days = dates.map((date) => {
-      if (!unit.isBookable || unit.assignedTenant) {
+      if (!unit.isBookable) {
         return {
           date,
           status: "unavailable",
-          reason: unit.assignedTenant ? "occupied_by_tenant" : "not_bookable",
+          reason: "not_bookable",
         };
       }
       const entry = unitMap.get(date);
@@ -98,6 +100,9 @@ const getAdminCalendar = asyncHandler(async (req, res) => {
         };
       }
       const st = entry.booking?.status;
+      const overdueInfo = entry.booking
+        ? computeOverdueInfo({ booking: entry.booking, property, now })
+        : { overdue: false, overdueMinutes: 0 };
       return {
         date,
         status: st === "pending" || st === "approved" ? "held" : "booked",
@@ -106,6 +111,8 @@ const getAdminCalendar = asyncHandler(async (req, res) => {
         bookingCode: entry.booking?.code,
         bookingStatus: st,
         guestName: entry.booking?.guest?.name,
+        overdue: overdueInfo.overdue,
+        overdueMinutes: overdueInfo.overdueMinutes,
       };
     });
 
@@ -115,7 +122,7 @@ const getAdminCalendar = asyncHandler(async (req, res) => {
       floor: unit.floor,
       floorLevel: unit.floorLevel,
       category: unit.category,
-      isBookable: unit.isBookable && !unit.assignedTenant,
+      isBookable: Boolean(unit.isBookable),
       days,
     };
   });

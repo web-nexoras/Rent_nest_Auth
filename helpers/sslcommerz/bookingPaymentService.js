@@ -12,6 +12,7 @@ const {
 } = require("../booking/bookingUtils");
 const { confirmBookingExtension } = require("../booking/extensionService");
 const bookingEmails = require("../email/bookingEmails");
+const { getOrInitProperty } = require("../property/propertyService");
 const { signStatusToken } = require("../booking/statusToken");
 const { invalidateCache } = require("../../middlewares/redisCache");
 
@@ -53,15 +54,17 @@ const findBookingPaymentFromData = async (data = {}) => {
 
 const dispatchReceiptEmail = (booking, payment) => {
   Promise.all([
-    unitSchema.findById(booking.unit).select("unitNumber").lean(),
+    unitSchema.findById(booking.unit).select("unitNumber floor").lean(),
     categorySchema.findById(booking.category).select("name").lean(),
+    getOrInitProperty(),
   ])
-    .then(([unitDoc, catDoc]) =>
+    .then(([unitDoc, catDoc, propDoc]) =>
       bookingEmails.sendBookingPaymentReceiptEmail({
         booking,
         unit: unitDoc,
         category: catDoc,
         payment,
+        property: propDoc,
       }),
     )
     .catch(() => {});
@@ -70,7 +73,7 @@ const dispatchReceiptEmail = (booking, payment) => {
 const tryReacquireNightsForExpiredBooking = async (booking) => {
   const unit = await unitSchema.findById(booking.unit).lean();
   const nightsList = enumerateNights(booking.checkIn, booking.checkOut);
-  if (!unit || !unit.isBookable || unit.assignedTenant || nightsList.length !== booking.nights) {
+  if (!unit || !unit.isBookable || nightsList.length !== booking.nights) {
     return false;
   }
 

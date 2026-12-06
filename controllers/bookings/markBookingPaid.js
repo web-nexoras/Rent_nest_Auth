@@ -10,6 +10,7 @@ const {
   ensureBookingNightsPresent,
 } = require("../../helpers/booking/bookingUtils");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const { getOrInitProperty } = require("../../helpers/property/propertyService");
 const bookingEmails = require("../../helpers/email/bookingEmails");
 
 // PATCH /api/v1/admin/bookings/:id/mark-paid
@@ -82,9 +83,10 @@ const markBookingPaid = asyncHandler(async (req, res) => {
 
   const finalBooking = nightCheck.booking;
   if (nightCheck.ok) {
-    const [unitDoc, catDoc] = await Promise.all([
-      unitSchema.findById(finalBooking.unit).select("unitNumber").lean(),
+    const [unitDoc, catDoc, propDoc] = await Promise.all([
+      unitSchema.findById(finalBooking.unit).select("unitNumber floor").lean(),
       categorySchema.findById(finalBooking.category).select("name").lean(),
+      getOrInitProperty(),
     ]);
     bookingEmails
       .sendBookingPaymentReceiptEmail({
@@ -92,6 +94,7 @@ const markBookingPaid = asyncHandler(async (req, res) => {
         unit: unitDoc,
         category: catDoc,
         payment: paymentDoc,
+        property: propDoc,
       })
       .catch(() => {});
   }

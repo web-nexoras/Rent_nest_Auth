@@ -39,6 +39,9 @@ const verifyOtp = asyncHandler(async (req, res) => {
   }
 
   user.isVerified = true;
+  if (user.approvalStatus !== "rejected") {
+    user.approvalStatus = "approved";
+  }
   user.otp = null;
   user.otpExpiry = null;
 

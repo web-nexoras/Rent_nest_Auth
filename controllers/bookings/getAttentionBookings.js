@@ -1,19 +1,21 @@
 const bookingSchema = require("../../models/bookingSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
-const {
-  getCheckOutDeadlineUtcMs,
-  getGraceHours,
-} = require("../../helpers/booking/bookingLifecycleCronService");
+const { getOrInitProperty } = require("../../helpers/property/propertyService");
+const { computeOverdueInfo } = require("../../helpers/booking/stayService");
 
-// GET /api/v1/admin/bookings/attention
+const NEAR_EXPIRY_WINDOW_MS = 10 * 60 * 1000;
+
+// GET /api/v1/bookings/attention & /api/v1/admin/bookings/attention
 const getAttentionBookings = asyncHandler(async (req, res) => {
   await expireStaleBookings();
 
-  const nowMs = Date.now();
-  const graceMs = getGraceHours() * 60 * 60 * 1000;
+  const property = await getOrInitProperty();
+  const now = new Date();
+  const nowMs = now.getTime();
+  const nearExpiryThreshold = new Date(nowMs + NEAR_EXPIRY_WINDOW_MS);
 
-  const [activeBookings, refundDueBookings] = await Promise.all([
+  const [activeBookings, refundDueBookings, nearExpiryBookings] = await Promise.all([
     bookingSchema
       .find({ status: { $in: ["checked_in", "confirmed"] } })
       .populate("property", "name timezone checkOutTime")
@@ -28,25 +30,37 @@ const getAttentionBookings = asyncHandler(async (req, res) => {
       .populate("category", "name slug")
       .sort({ updatedAt: -1 })
       .lean(),
+    bookingSchema
+      .find({
+        status: { $in: ["approved", "pending"] },
+        paymentStatus: { $in: ["unpaid", "pending", "failed"] },
+        expiresAt: { $gt: now, $lte: nearExpiryThreshold },
+      })
+      .populate("property", "name timezone checkOutTime")
+      .populate("unit", "unitNumber floor floorLevel")
+      .populate("category", "name slug")
+      .sort({ expiresAt: 1 })
+      .lean(),
   ]);
 
+  const overdue = [];
   const overstay = [];
   const noShow = [];
 
   for (const booking of activeBookings) {
-    const deadlineMs = getCheckOutDeadlineUtcMs({
-      checkOut: booking.checkOut,
-      checkOutTime: booking.property?.checkOutTime,
-      timezone: booking.property?.timezone,
+    const { overdue: isOverdue, overdueMinutes } = computeOverdueInfo({
+      booking,
+      property: booking.property || property,
+      now,
     });
 
-    if (booking.status === "checked_in") {
-      if (booking.alerts?.overstayAt || (deadlineMs !== null && nowMs > deadlineMs)) {
-        overstay.push(booking);
-      }
-    } else if (booking.status === "confirmed") {
-      if (booking.alerts?.noShowAt || (deadlineMs !== null && nowMs >= deadlineMs + graceMs)) {
-        noShow.push(booking);
+    if (isOverdue) {
+      const enriched = { ...booking, overdue: true, overdueMinutes };
+      overdue.push(enriched);
+      if (booking.status === "checked_in") {
+        overstay.push(enriched);
+      } else if (booking.status === "confirmed") {
+        noShow.push(enriched);
       }
     }
   }
@@ -54,13 +68,19 @@ const getAttentionBookings = asyncHandler(async (req, res) => {
   return res.status(200).json({
     success: true,
     counts: {
+      overdue: overdue.length,
       overstay: overstay.length,
       noShow: noShow.length,
       refundDue: refundDueBookings.length,
+      refund_due: refundDueBookings.length,
+      unpaidNearExpiry: nearExpiryBookings.length,
     },
+    overdue,
     overstay,
     noShow,
     refundDue: refundDueBookings,
+    refund_due: refundDueBookings,
+    unpaidNearExpiry: nearExpiryBookings,
   });
 });
 

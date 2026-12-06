@@ -1,12 +1,8 @@
 const maintenanceSchema = require("../../models/maintenanceSchema");
 const unitSchema = require("../../models/unitSchema");
-
 const { asyncHandler } = require("../../middlewares/asyncHandler");
-const authSchema = require("../../models/authSchema");
-
-const {
-  uploadCloudinary,
-} = require("../../helpers/cloudinary/cloudinaryUtils");
+const { uploadCloudinary } = require("../../helpers/cloudinary/cloudinaryUtils");
+const { getActiveStayBooking } = require("../../helpers/booking/stayService");
 
 const CATEGORIES = ["plumbing", "electrical", "gas", "other"];
 
@@ -28,56 +24,43 @@ const createMaintenance = asyncHandler(async (req, res) => {
     });
   }
 
-const tenant = await authSchema.findById(req.user._id);
+  const activeBooking = await getActiveStayBooking({
+    userId: req.user._id,
+    email: req.user.email,
+  });
 
-  if (!tenant) {
-    return res.status(404).json({
-      success: false,
-      message: "Tenant not found",
-    });
-  }
-
-  if (tenant.role !== "tenant") {
+  if (!activeBooking) {
     return res.status(403).json({
       success: false,
-      message: "Only tenants can create maintenance requests",
+      message: "Maintenance requests are only available during an active stay.",
     });
   }
 
-  if (!tenant.assignedUnit) {
-    return res.status(400).json({
-      success: false,
-      message: "You are not assigned to any unit",
-    });
-  }
-
-  const unit = await unitSchema.findById(tenant.assignedUnit);
-
+  const unit = await unitSchema.findById(activeBooking.unit).select("_id unitNumber floor").lean();
   if (!unit) {
     return res.status(404).json({
       success: false,
-      message: "Assigned unit not found",
+      message: "Stay unit not found",
     });
   }
 
   const imageUrls = [];
-
   if (images?.length) {
     for (const image of images) {
       const imageUrl = await uploadCloudinary({
         mimetype: image.mimetype,
         imgBuffer: image.buffer,
       });
-
       imageUrls.push(imageUrl);
     }
   }
 
   const maintenanceRequest = await maintenanceSchema.create({
-    tenant: tenant._id,
+    tenant: req.user._id,
     unit: unit._id,
+    booking: activeBooking._id,
     category,
-    description,
+    description: description.trim(),
     images: imageUrls,
   });
 
@@ -88,6 +71,4 @@ const tenant = await authSchema.findById(req.user._id);
   });
 });
 
-module.exports = {
-  createMaintenance
-};
+module.exports = { createMaintenance };

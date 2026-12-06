@@ -224,19 +224,6 @@ function validateAndNormalizeSetup(raw) {
     });
     if (premiumRes.error) throw validationError(premiumRes.error);
 
-    const rentRes = parseNumber(rawUnit.rentAmount ?? 0, `units[${idx}].rentAmount`, {
-      required: true,
-      min: 0,
-    });
-    if (rentRes.error) throw validationError(rentRes.error);
-
-    const dueDayRes = parseNumber(rawUnit.rentDueDay ?? 5, `units[${idx}].rentDueDay`, {
-      min: 1,
-      max: 31,
-      integer: true,
-    });
-    if (dueDayRes.error) throw validationError(dueDayRes.error);
-
     const sizeRes =
       rawUnit.sizeSqft !== undefined
         ? parseNumber(rawUnit.sizeSqft, `units[${idx}].sizeSqft`, { min: 0 })
@@ -256,8 +243,6 @@ function validateAndNormalizeSetup(raw) {
       categorySlug: catSlug,
       view: typeof rawUnit.view === "string" ? rawUnit.view.trim() : "",
       nightlyPremium: premiumRes.value,
-      rentAmount: rentRes.value,
-      rentDueDay: dueDayRes.value,
       sizeSqft: sizeRes ? sizeRes.value : undefined,
       bedrooms: bedroomsRes ? bedroomsRes.value : undefined,
       isBookable: rawUnit.isBookable !== undefined ? Boolean(rawUnit.isBookable) : true,
@@ -363,8 +348,6 @@ async function setupProperty({ filePath, apply = false, force = false } = {}) {
       floorLevel: unitInput.floorLevel,
       view: unitInput.view,
       nightlyPremium: unitInput.nightlyPremium,
-      rentAmount: unitInput.rentAmount,
-      rentDueDay: unitInput.rentDueDay,
       sizeSqft: unitInput.sizeSqft ?? catDoc?.sizeSqft,
       bedrooms: unitInput.bedrooms ?? catDoc?.bedrooms,
       isBookable: unitInput.isBookable,
@@ -374,18 +357,18 @@ async function setupProperty({ filePath, apply = false, force = false } = {}) {
     if (!existing) {
       unitsCreated += 1;
       if (apply) {
-        await unitSchema.create({ ...unitFields, status: "vacant" });
+        await unitSchema.create(unitFields);
       }
       continue;
     }
 
     const hasBooking = await bookingSchema.exists({ unit: existing._id });
-    const isProtected = Boolean(existing.assignedTenant) || Boolean(hasBooking);
+    const isProtected = Boolean(hasBooking);
 
     if (isProtected && !force) {
       skippedProtected.push({
         unitNumber: existing.unitNumber,
-        reason: existing.assignedTenant ? "assignedTenant" : "hasBooking",
+        reason: "hasBooking",
       });
       continue;
     }

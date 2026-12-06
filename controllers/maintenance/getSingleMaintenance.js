@@ -12,7 +12,8 @@ const getSingleMaintenance = asyncHandler(async (req, res) => {
   const maintenanceRequest = await maintenanceSchema
     .findById(id)
     .populate("tenant", "name email phone profileImage")
-    .populate("unit", "unitNumber floor rentAmount");
+    .populate("unit", "unitNumber floor")
+    .populate("booking", "code checkIn checkOut status");
 
   if (!maintenanceRequest) {
     return res.status(404).json({

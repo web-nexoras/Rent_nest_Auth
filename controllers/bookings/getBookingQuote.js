@@ -46,7 +46,7 @@ const getBookingQuote = asyncHandler(async (req, res) => {
     if (!unit) {
       return res.status(404).json({ success: false, message: "Unit not found" });
     }
-    if (!unit.isBookable || unit.assignedTenant) {
+    if (!unit.isBookable) {
       return res.status(400).json({ success: false, message: "Unit is not available for booking" });
     }
     if (unit.category) {

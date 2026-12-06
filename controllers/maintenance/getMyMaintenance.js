@@ -4,7 +4,8 @@ const maintenanceSchema = require("../../models/maintenanceSchema");
 const getMyMaintenance = asyncHandler(async (req, res) => {
   const maintenanceRequests = await maintenanceSchema
     .find({ tenant: req.user._id })
-    .populate("unit", "unitNumber floor rentAmount")
+    .populate("unit", "unitNumber floor")
+    .populate("booking", "code checkIn checkOut status")
     .sort({ createdAt: -1 });
 
   return res.status(200).json({

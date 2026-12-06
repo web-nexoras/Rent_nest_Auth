@@ -38,8 +38,6 @@ const updateUnit = asyncHandler(async (req, res) => {
     nightlyPremium,
     sizeSqft,
     bedrooms,
-    rentAmount,
-    rentDueDay,
     description,
   } = req.body;
 
@@ -132,29 +130,6 @@ const updateUnit = asyncHandler(async (req, res) => {
       return res.status(400).json({ success: false, message: beds.error });
     }
     unit.bedrooms = beds.value;
-  }
-
-  if (rentAmount !== undefined) {
-    const rent = parseNumber(rentAmount, "Rent amount", {
-      required: true,
-      min: 0,
-    });
-    if (rent.error) {
-      return res.status(400).json({ success: false, message: rent.error });
-    }
-    unit.rentAmount = rent.value;
-  }
-
-  if (rentDueDay !== undefined) {
-    const dueDay = parseNumber(rentDueDay, "Rent due day", {
-      min: 1,
-      max: 31,
-      integer: true,
-    });
-    if (dueDay.error) {
-      return res.status(400).json({ success: false, message: dueDay.error });
-    }
-    unit.rentDueDay = dueDay.value;
   }
 
   if (description !== undefined) unit.description = description;

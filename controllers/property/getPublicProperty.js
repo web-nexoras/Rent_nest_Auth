@@ -16,7 +16,6 @@ const getPublicProperty = asyncHandler(async (req, res) => {
       taxPercent: property.taxPercent,
       serviceChargePercent: property.serviceChargePercent,
       cleaningFee: property.cleaningFee,
-      approvalMode: property.approvalMode,
       paymentHoldMinutes: property.paymentHoldMinutes ?? 30,
       minNights: property.minNights,
       maxNights: property.maxNights,

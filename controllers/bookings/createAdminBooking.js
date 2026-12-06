@@ -74,10 +74,10 @@ const createAdminBooking = asyncHandler(async (req, res) => {
   if (!unit) {
     return res.status(404).json({ success: false, message: "Unit not found" });
   }
-  if (!unit.isBookable || unit.assignedTenant) {
+  if (!unit.isBookable) {
     return res.status(409).json({
       success: false,
-      message: "Unit is not bookable (occupied by tenant or disabled)",
+      message: "Unit is disabled and not bookable",
     });
   }
 
@@ -122,8 +122,9 @@ const createAdminBooking = asyncHandler(async (req, res) => {
     confirmedAt = now;
     historyNote = "Manual booking created and marked paid by admin";
   } else {
-    const holdHours = Number(property.approvedHoldHours || 12);
-    expiresAt = new Date(now.getTime() + holdHours * 60 * 60 * 1000);
+    const rawHoldMinutes = Number(property.paymentHoldMinutes || 30);
+    const paymentHoldMinutes = Math.min(1440, Math.max(5, rawHoldMinutes));
+    expiresAt = new Date(now.getTime() + paymentHoldMinutes * 60 * 1000);
   }
 
   const snapshots = buildBookingSnapshotFields({ unit, category });

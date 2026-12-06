@@ -105,6 +105,68 @@ const validateStayDates = ({ checkIn, checkOut, property, category = null, allow
   return { checkIn: checkIn.trim(), checkOut: checkOut.trim(), nights, today, minNights };
 };
 
+const TIME_FORMAT_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const getZonedDateTimeParts = (date, timezone) => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+
+  const lookup = {};
+  for (const part of parts) {
+    if (part.type !== "literal") lookup[part.type] = Number(part.value);
+  }
+  return lookup;
+};
+
+/**
+ * Converts (YYYY-MM-DD date + HH:MM time) in the given IANA timezone to UTC ms.
+ */
+const getZonedDateTimeUtcMs = ({ dateStr, timeStr = "00:00", timezone = "Asia/Dhaka", fallbackTime = "00:00" }) => {
+  const parts = parseDateParts(dateStr);
+  if (!parts) return null;
+
+  const cleanTime = TIME_FORMAT_REGEX.test(timeStr || "") ? timeStr : fallbackTime;
+  const [hour, minute] = cleanTime.split(":").map(Number);
+  const tz = timezone || "Asia/Dhaka";
+  const targetAsUtcMs = Date.UTC(parts.y, parts.m - 1, parts.d, hour, minute, 0, 0);
+
+  const resolveInZone = (zoneName) => {
+    const p = getZonedDateTimeParts(new Date(targetAsUtcMs), zoneName);
+    const zonedAsUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour === 24 ? 0 : p.hour, p.minute, 0, 0);
+    let candidate = targetAsUtcMs - (zonedAsUtcMs - targetAsUtcMs);
+    const checkParts = getZonedDateTimeParts(new Date(candidate), zoneName);
+    const checkAsUtcMs = Date.UTC(
+      checkParts.year,
+      checkParts.month - 1,
+      checkParts.day,
+      checkParts.hour === 24 ? 0 : checkParts.hour,
+      checkParts.minute,
+      0,
+      0,
+    );
+    candidate -= checkAsUtcMs - targetAsUtcMs;
+    return candidate;
+  };
+
+  try {
+    return resolveInZone(tz);
+  } catch {
+    return resolveInZone("Asia/Dhaka");
+  }
+};
+
+const toZonedIsoString = (opts) => {
+  const ms = getZonedDateTimeUtcMs(opts);
+  return ms !== null ? new Date(ms).toISOString() : null;
+};
+
 module.exports = {
   isValidDateStr,
   addDays,
@@ -113,4 +175,6 @@ module.exports = {
   enumerateNights,
   enumerateInclusiveDates,
   validateStayDates,
+  getZonedDateTimeUtcMs,
+  toZonedIsoString,
 };

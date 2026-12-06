@@ -12,7 +12,7 @@ const checkOutBooking = asyncHandler(async (req, res) => {
 
   const now = new Date();
   const booking = await bookingSchema.findOneAndUpdate(
-    { _id: existing._id, status: "checked_in" },
+    { _id: existing._id, status: { $in: ["checked_in", "confirmed"] } },
     {
       $set: { status: "completed", completedAt: now },
       $push: {
@@ -30,7 +30,7 @@ const checkOutBooking = asyncHandler(async (req, res) => {
   if (!booking) {
     return res.status(409).json({
       success: false,
-      message: `Only checked-in bookings can check out (current status: ${existing.status})`,
+      message: `Cannot check out booking in '${existing.status}' status`,
     });
   }
 

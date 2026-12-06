@@ -114,7 +114,7 @@ const validateAndComputeExtension = async ({ booking, newCheckOut, property: pro
     categorySchema.findById(booking.category).lean(),
   ]);
 
-  if (!unit || !unit.isBookable || unit.assignedTenant) {
+  if (!unit || !unit.isBookable) {
     const err = new Error("Assigned unit is no longer bookable");
     err.statusCode = 409;
     throw err;
@@ -257,7 +257,7 @@ const confirmBookingExtension = async ({
     const missingDates = extraDates.filter((d) => !existingSet.has(d));
 
     let reacquired = missingDates.length === 0;
-    if (!reacquired && unit && unit.isBookable && !unit.assignedTenant) {
+    if (!reacquired && unit && unit.isBookable) {
       const docs = missingDates.map((date) => ({
         property: booking.property,
         unit: booking.unit,

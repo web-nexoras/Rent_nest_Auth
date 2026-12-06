@@ -12,6 +12,12 @@ const maintenanceSchema = new mongoose.Schema(
       ref: "Unit",
       required: [true, "Unit is required"],
     },
+    booking: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Booking",
+      default: null,
+      index: true,
+    },
     category: {
       type: String,
       enum: ["plumbing", "electrical", "gas", "other"],

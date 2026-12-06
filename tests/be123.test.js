@@ -30,8 +30,6 @@ const {
   invalidateLongTermRentalCache,
 } = require("../helpers/property/propertyService");
 const { runAutoCompleteAndAlerts, getCheckOutDeadlineUtcMs } = require("../helpers/booking/bookingLifecycleCronService");
-const { expireTenantLeases } = require("../helpers/tenants/expireTenantLeases");
-const { sendMonthlyRentReminders } = require("../helpers/reminders/rentReminderService");
 const { backfillBookingSnapshots } = require("../scripts/backfillBookingSnapshots");
 const { fixCategoryPricing } = require("../scripts/fixCategoryPricing");
 const bookingEmails = require("../helpers/email/bookingEmails");
@@ -43,9 +41,7 @@ const categorySchema = require("../models/categorySchema");
 const unitSchema = require("../models/unitSchema");
 const bookingSchema = require("../models/bookingSchema");
 const unitNightSchema = require("../models/unitNightSchema");
-const paymentSchema = require("../models/paymentSchema");
 const bookingPaymentSchema = require("../models/bookingPaymentSchema");
-const rentReminderSchema = require("../models/rentReminderSchema");
 
 let mongoServer;
 let server;
@@ -93,8 +89,6 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
       bookingSchema.syncIndexes(),
       unitNightSchema.syncIndexes(),
       bookingPaymentSchema.syncIndexes(),
-      paymentSchema.syncIndexes(),
-      rentReminderSchema.syncIndexes(),
       authSchema.syncIndexes(),
     ]);
 
@@ -172,16 +166,11 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
       },
     );
     await categorySchema.updateMany({}, { $set: { minNights: null } });
-    await unitSchema.updateMany(
-      {},
-      { $set: { assignedTenant: null, assignedMonth: null, status: "vacant", isBookable: true } },
-    );
+    await unitSchema.updateMany({}, { $set: { isBookable: true } });
     await authSchema.updateMany(
       { role: "tenant" },
-      { $set: { assignedUnit: null, leaseExpiresAt: null, approvalStatus: "approved", isActive: true } },
+      { $set: { approvalStatus: "approved", isActive: true } },
     );
-    await paymentSchema.deleteMany({});
-    await rentReminderSchema.deleteMany({});
     await resetTestBookingData();
     invalidateLongTermRentalCache();
     await invalidateCache("*");
@@ -282,10 +271,10 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
     assert.equal(badThresh.status, 400);
   });
 
-  it("BE-1.3 fixCategoryPricing repairs broken monthlyRate in --apply mode without touching Unit.rentAmount", async () => {
+  it("BE-1.3 fixCategoryPricing repairs broken monthlyRate in --apply mode without altering unit premiums", async () => {
     const targetCat = demoCategories.find((c) => c.slug === "corner-family-suite");
     const targetUnit = demoUnits.find((u) => String(u.category) === String(targetCat._id));
-    const originalUnitRent = targetUnit.rentAmount;
+    const originalPremium = targetUnit.nightlyPremium;
 
     await categorySchema.updateOne({ _id: targetCat._id }, { $set: { monthlyRate: 28000 } });
 
@@ -302,7 +291,7 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
     assert.doesNotThrow(() => assertPricingMonotonic(fixedCat, demoProperty));
 
     const unchangedUnit = await unitSchema.findById(targetUnit._id).lean();
-    assert.equal(unchangedUnit.rentAmount, originalUnitRent);
+    assert.equal(unchangedUnit.nightlyPremium, originalPremium);
   });
 
   it("BE-1.4 Snapshots are written on public booking, admin booking, and maintenance block, and backfillBookingSnapshots is idempotent", async () => {
@@ -438,17 +427,19 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
     assert.equal(validCreate.status, 201);
   });
 
-  // === BE-2 TESTS ===
-  it("BE-2.1 Instant mode uses Property.paymentHoldMinutes while manual mode keeps pendingHoldHours", async () => {
-    await api("/admin/property", {
+  // === BE-2 / BE-A TESTS ===
+  it("BE-2.1 Bookings always use instant hold with paymentHoldMinutes and ignore deprecated approvalMode", async () => {
+    const patchRes = await api("/admin/property", {
       method: "PATCH",
       cookie: adminCookie,
-      body: { approvalMode: "instant", paymentHoldMinutes: 45 },
+      body: { approvalMode: "manual", paymentHoldMinutes: 45 },
     });
+    assert.equal(patchRes.status, 200);
 
     const pubProp = await api("/public/property");
     assert.equal(pubProp.status, 200);
     assert.equal(pubProp.json.property.paymentHoldMinutes, 45);
+    assert.equal(pubProp.json.property.approvalMode, undefined);
 
     const bInstant = await api("/public/bookings", {
       method: "POST",
@@ -461,35 +452,33 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
       },
     });
     assert.equal(bInstant.status, 201);
+    assert.equal(bInstant.json.booking.status, "approved");
     const instantDiffMin =
       (new Date(bInstant.json.booking.expiresAt).getTime() -
         new Date(bInstant.json.booking.createdAt).getTime()) /
       60000;
     assert.ok(instantDiffMin >= 44.5 && instantDiffMin <= 45.5);
 
-    await api("/admin/property", {
-      method: "PATCH",
-      cookie: adminCookie,
-      body: { approvalMode: "manual", pendingHoldHours: 24, approvedHoldHours: 12 },
-    });
-
-    const bManual = await api("/public/bookings", {
+    // Admin manual booking (without markPaid) also uses paymentHoldMinutes and ignores approvalMode
+    const bAdmin = await api("/admin/bookings", {
       method: "POST",
+      cookie: adminCookie,
       body: {
         unitId: demoUnits[5]._id,
         checkIn: futureDate(20),
         checkOut: futureDate(22),
         adults: 1,
-        guest: { name: "Hold Hour Guest", email: "holdhr@example.com", phone: "01711114442" },
+        markPaid: false,
+        guest: { name: "Admin Hold Guest", email: "admhold@example.com", phone: "01711114442" },
       },
     });
-    assert.equal(bManual.status, 201);
-    assert.equal(bManual.json.booking.status, "pending");
-    const manualDiffHours =
-      (new Date(bManual.json.booking.expiresAt).getTime() -
-        new Date(bManual.json.booking.createdAt).getTime()) /
-      3600000;
-    assert.ok(manualDiffHours >= 23.9 && manualDiffHours <= 24.1);
+    assert.equal(bAdmin.status, 201);
+    assert.equal(bAdmin.json.booking.status, "approved");
+    const adminDiffMin =
+      (new Date(bAdmin.json.booking.expiresAt).getTime() -
+        new Date(bAdmin.json.booking.createdAt).getTime()) /
+      60000;
+    assert.ok(adminDiffMin >= 44.5 && adminDiffMin <= 45.5);
   });
 
   it("BE-2.2 Controllable clock: overstay alerts sent once, auto-complete waits for grace and preserves UnitNights, confirmed bookings get no-show alert without status change", async () => {
@@ -571,17 +560,18 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
     assert.equal(overstayMock.mock.callCount(), 0);
     assert.equal(noShowMock.mock.callCount(), 0);
 
-    // t1 = 30 mins AFTER checkout (inside 2h grace) -> overstay alert sent once, NOT auto-completed, NOT no-show yet
+    // t1 = 30 mins AFTER checkout -> overdue alerts sent once for both checked_in and confirmed past checkout, NOT auto-completed, NOT no-show yet
     await runAutoCompleteAndAlerts({ now: new Date(deadlineMs + 30 * 60000) });
-    assert.equal(overstayMock.mock.callCount(), 1);
+    assert.equal(overstayMock.mock.callCount(), 2);
     assert.equal(noShowMock.mock.callCount(), 0);
     let refreshedCheckedIn = await bookingSchema.findById(bCheckedIn._id).lean();
     assert.equal(refreshedCheckedIn.status, "checked_in");
     assert.ok(refreshedCheckedIn.alerts.overstayAt);
+    assert.ok(refreshedCheckedIn.alerts.overdueAt);
 
-    // t2 = 15 mins later (still inside grace) -> overstay alert NOT sent again
+    // t2 = 15 mins later (still inside grace) -> overdue alert NOT sent again
     await runAutoCompleteAndAlerts({ now: new Date(deadlineMs + 45 * 60000) });
-    assert.equal(overstayMock.mock.callCount(), 1);
+    assert.equal(overstayMock.mock.callCount(), 2);
 
     // t3 = 2h + 5m after checkout (past grace) with AUTO_COMPLETE_ENABLED=false -> still stays checked_in, no-show alerted once
     process.env.AUTO_COMPLETE_ENABLED = "false";
@@ -593,7 +583,7 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
     // Re-enable AUTO_COMPLETE_ENABLED -> checked_in becomes completed, UnitNight rows preserved, confirmed stays confirmed & noShow alerted still once
     process.env.AUTO_COMPLETE_ENABLED = "true";
     await runAutoCompleteAndAlerts({ now: new Date(deadlineMs + 130 * 60000) });
-    assert.equal(overstayMock.mock.callCount(), 1);
+    assert.equal(overstayMock.mock.callCount(), 2);
     assert.equal(noShowMock.mock.callCount(), 1);
 
     refreshedCheckedIn = await bookingSchema.findById(bCheckedIn._id).lean();
@@ -678,34 +668,12 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
   });
 
   // === BE-3 TESTS ===
-  it("BE-3 Property.modules.longTermRental defaults true, toggles off cleanly, blocks writes with 403, keeps reads/callbacks/guest booking working, and skips crons", async () => {
-    // Default true and exposed in /public/property
+  it("BE-3 Property.modules.longTermRental toggles cleanly while booking & auth keep working", async () => {
     const propBefore = await api("/public/property");
     assert.equal(propBefore.status, 200);
     assert.equal(propBefore.json.property.modules.longTermRental, true);
     assert.equal(await isLongTermRentalEnabled(), true);
 
-    // Assign a unit and create a pending rent payment BEFORE disabling module
-    const leaseUnit = demoUnits[11];
-    const assignBefore = await api(`/unit/assign-tenant/${leaseUnit._id}`, {
-      method: "PATCH",
-      cookie: adminCookie,
-      body: { tenantId: tenantUser._id },
-    });
-    assert.equal(assignBefore.status, 200);
-
-    const month = getTodayInTimezone("Asia/Dhaka").slice(0, 7);
-    const inFlightPay = await paymentSchema.create({
-      tenant: tenantUser._id,
-      unit: leaseUnit._id,
-      amount: leaseUnit.rentAmount,
-      month,
-      transactionId: "RN-INFLIGHT-001",
-      paymentMethod: "SSLCommerz",
-      status: "pending",
-    });
-
-    // Reject non-boolean modules.longTermRental
     const invalidModule = await api("/admin/property", {
       method: "PATCH",
       cookie: adminCookie,
@@ -713,7 +681,6 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
     });
     assert.equal(invalidModule.status, 400);
 
-    // Disable longTermRental via admin endpoint -> cache immediately reflects false
     const disableRes = await api("/admin/property", {
       method: "PATCH",
       cookie: adminCookie,
@@ -726,108 +693,7 @@ describe("BE-1, BE-2, and BE-3 Integration Tests", () => {
     assert.equal(propAfter.status, 200);
     assert.equal(propAfter.json.property.modules.longTermRental, false);
 
-    // 403 on write operations
-    const assignOff = await api(`/unit/assign-tenant/${demoUnits[12]._id}`, {
-      method: "PATCH",
-      cookie: adminCookie,
-      body: { tenantId: tenantUser._id },
-    });
-    assert.equal(assignOff.status, 403);
-    assert.equal(assignOff.json.message, "Long-term rental module is disabled");
-
-    const unassignOff = await api(`/unit/unassign-tenant/${leaseUnit._id}`, {
-      method: "PATCH",
-      cookie: adminCookie,
-    });
-    assert.equal(unassignOff.status, 403);
-    assert.equal(unassignOff.json.message, "Long-term rental module is disabled");
-
-    const createLeaseOff = await api("/admin/tenants/create", {
-      method: "POST",
-      cookie: adminCookie,
-      body: {
-        name: "Disabled Tenant",
-        email: "disabled.lease@example.com",
-        phone: "01711117777",
-        password: "password123",
-      },
-    });
-    assert.equal(createLeaseOff.status, 403);
-    assert.equal(createLeaseOff.json.message, "Long-term rental module is disabled");
-
-    const editLeaseOff = await api(`/admin/tenants/${tenantUser._id}`, {
-      method: "PATCH",
-      cookie: adminCookie,
-      body: { name: "Updated Name" },
-    });
-    assert.equal(editLeaseOff.status, 403);
-
-    const submitPayOff = await api("/payment/submit", {
-      method: "POST",
-      cookie: tenantCookie,
-      body: { month, paymentMethod: "bKash", transactionId: "TXN999" },
-    });
-    assert.equal(submitPayOff.status, 403);
-    assert.equal(submitPayOff.json.message, "Long-term rental module is disabled");
-
-    const sslInitOff = await api("/payment/ssl/init", {
-      method: "POST",
-      cookie: tenantCookie,
-      body: { month },
-    });
-    assert.equal(sslInitOff.status, 403);
-    assert.equal(sslInitOff.json.message, "Long-term rental module is disabled");
-
-    // Admin read endpoints stay readable
-    const readTenants = await api("/admin/tenants", { cookie: adminCookie });
-    assert.equal(readTenants.status, 200);
-    const readPayments = await api("/payment/all-payments", { cookie: adminCookie });
-    assert.equal(readPayments.status, 200);
-    const readReport = await api("/payment/monthly-report", { cookie: adminCookie });
-    assert.equal(readReport.status, 200);
-
-    // Crons skip their work
-    const leaseCron = await expireTenantLeases();
-    assert.equal(leaseCron.skipped, true);
-    const reminderCron = await sendMonthlyRentReminders({ forceManual: true, month });
-    assert.equal(reminderCron.skipped, true);
-
-    // In-flight rent callback/IPN still settles cleanly
-    const origFetch = global.fetch;
-    try {
-      global.fetch = async (url, opts) => {
-        if (String(url).includes("validationserverAPI.php")) {
-          return new Response(
-            JSON.stringify({
-              status: "VALID",
-              tran_id: inFlightPay.transactionId,
-              amount: String(inFlightPay.amount),
-              currency: "BDT",
-              val_id: "VAL-INFLIGHT-1",
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          );
-        }
-        return origFetch(url, opts);
-      };
-
-      const ipnRes = await api("/payments/ssl/ipn", {
-        method: "POST",
-        body: {
-          status: "VALID",
-          tran_id: inFlightPay.transactionId,
-          val_id: "VAL-INFLIGHT-1",
-          amount: inFlightPay.amount,
-          currency: "BDT",
-        },
-      });
-      assert.equal(ipnRes.status, 200);
-      assert.equal(ipnRes.json.status, "verified");
-    } finally {
-      global.fetch = origFetch;
-    }
-
-    // Guest booking + GET /public/my-bookings + signup/signin keep working
+    // Guest booking + GET /public/my-bookings + signin keep working
     const guestBook = await api("/public/bookings", {
       method: "POST",
       cookie: tenantCookie,

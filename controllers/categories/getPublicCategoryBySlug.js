@@ -18,7 +18,7 @@ const getPublicCategoryBySlug = asyncHandler(async (req, res) => {
   }
 
   const units = await unitSchema
-    .find({ category: category._id, isBookable: true, assignedTenant: null })
+    .find({ category: category._id, isBookable: true })
     .select("unitNumber floor floorLevel view nightlyPremium sizeSqft bedrooms images")
     .sort({ floorLevel: 1, unitNumber: 1 })
     .lean();

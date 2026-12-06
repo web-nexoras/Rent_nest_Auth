@@ -115,30 +115,46 @@ const sendBookingRejectedEmail = async ({ booking, unit, reason = "" }) => {
   });
 };
 
-const sendBookingPaymentReceiptEmail = async ({ booking, unit, category, payment }) => {
+const sendBookingPaymentReceiptEmail = async ({
+  booking,
+  unit,
+  category,
+  payment,
+  property,
+}) => {
   if (!booking.guest?.email) return;
-  const receiptUrl = buildBookingEmailUrl(booking.code);
+  const clientUrl = getClientBaseUrl();
+  const dashboardBookingUrl = `${clientUrl}/account/bookings/${encodeURIComponent(booking.code)}`;
+  const checkInTime = property?.checkInTime || "14:00";
+  const checkOutTime = property?.checkOutTime || "11:00";
+  const totalGuests = Number(booking.adults || 1) + Number(booking.children || 0);
+  const floorLabel = unit?.floor || booking.floor || "N/A";
+  const unitLabel = unit?.unitNumber || booking.unitNumber || "";
 
   await mailService.sendNoticeEmail({
     email: booking.guest.email,
     subject: `Booking Confirmed & Receipt — ${booking.code}`,
     title: "Booking Confirmed & Payment Receipt",
-    message: `Thank you ${booking.guest.name}! Your payment has been verified and your reservation ${booking.code} is confirmed.`,
+    message: `Thank you ${booking.guest.name}! Your payment has been verified and your reservation ${booking.code} is confirmed. Collect your keys from the manager at check-in.`,
     details: {
       "Booking Code": booking.code,
       "Invoice / Receipt": `INV-${booking.code}`,
-      Unit: unit?.unitNumber || "",
-      Category: category?.name || "",
-      "Check-In": booking.checkIn,
-      "Check-Out": booking.checkOut,
+      Unit: unitLabel,
+      Floor: floorLabel,
+      Category: category?.name || booking.categoryName || "",
+      "Check-In": `${booking.checkIn} ${checkInTime}`,
+      "Check-Out": `${booking.checkOut} ${checkOutTime}`,
       Nights: String(booking.nights),
+      Guests: String(totalGuests),
       "Amount Paid": formatMoney(payment?.amount ?? booking.pricing?.total, booking.pricing?.currency),
       "Payment Method": payment?.method || "SSLCommerz",
       "Transaction ID": payment?.tranId || "Confirmed",
+      "Check-In Note": "Collect your keys from the manager at check-in",
       Status: "Confirmed & Paid",
     },
-    actionUrl: receiptUrl,
-    actionLabel: "View Booking & Invoice",
+    actionUrl: dashboardBookingUrl,
+    actionLabel: "View Booking in Dashboard",
+    property,
   });
 };
 
@@ -147,17 +163,18 @@ const sendBookingCheckOutReminderEmail = async ({ booking, unit, property }) => 
   const bookingUrl = buildBookingEmailUrl(booking.code);
   return mailService.sendNoticeEmail({
     email: booking.guest.email,
-    subject: `Check-out time has arrived — ${booking.code}`,
-    title: "Your Check-Out Time Has Arrived",
-    message: `Hello ${booking.guest.name}, your scheduled check-out time for ${property?.name || "Rent Nest"} is here. Please check out of your unit and contact the front desk if you need assistance.`,
+    subject: `Check-out time is now — ${booking.code}`,
+    title: "Your Check-Out Time Is Now",
+    message: `Hello ${booking.guest.name}, your check-out time is now for reservation ${booking.code} at ${property?.name || "Rent Nest"}. Please check out of your unit and contact the manager if you need any assistance.`,
     details: {
       "Booking Code": booking.code,
-      Unit: unit?.unitNumber || "",
+      Unit: unit?.unitNumber || booking.unitNumber || "",
       "Check-Out Date": booking.checkOut,
       "Check-Out Time": property?.checkOutTime || "11:00",
     },
     actionUrl: bookingUrl,
     actionLabel: "View Booking Details",
+    property,
   });
 };
 

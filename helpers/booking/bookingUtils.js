@@ -210,7 +210,7 @@ const ensureBookingNightsPresent = async ({ booking, paymentId = null, tranId = 
   const missingDates = expectedDates.filter((d) => !existingSet.has(d));
 
   const unit = await unitSchema.findById(booking.unit).lean();
-  let conflict = !unit || !unit.isBookable || Boolean(unit.assignedTenant) || expectedDates.length !== booking.nights;
+  let conflict = !unit || !unit.isBookable || expectedDates.length !== booking.nights;
 
   if (!conflict && missingDates.length > 0) {
     const unitNumber = unit?.unitNumber || booking.unitNumber || "";

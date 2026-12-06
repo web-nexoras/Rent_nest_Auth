@@ -10,7 +10,6 @@ const { addComment } = require("../../controllers/notice/addComment");
 const { deleteComment } = require("../../controllers/notice/deleteComment");
 
 const { adminOnly } = require("../../middlewares/adminOnly");
-const { requireApproved } = require("../../middlewares/requireApproved");
 const { cacheGet, clearCacheOnSuccess } = require("../../middlewares/redisCache");
 
 const clearNoticeCache = clearCacheOnSuccess("notices", "tenant", "admin");
@@ -20,7 +19,7 @@ router.get("/getall", cacheGet("notices", 25), getAllNotices);
 router.get("/single/:id", cacheGet("notices", 25), getNotice);
 router.delete("/del/:id", adminOnly, clearNoticeCache, deleteNotice);
 router.patch("/update/:id", adminOnly, clearNoticeCache, updateNotice);
-router.post("/comment/:id", requireApproved, clearNoticeCache, addComment);
-router.delete("/del-comment/:id/:commentId", requireApproved, clearNoticeCache, deleteComment);
+router.post("/comment/:id", clearNoticeCache, addComment);
+router.delete("/del-comment/:id/:commentId", clearNoticeCache, deleteComment);
 
 module.exports = router;

@@ -6,12 +6,8 @@ const router = require("./routes");
 const cookieParser = require("cookie-parser");
 const dbConfig = require("./configs/dbConfig");
 const { errorHandler } = require("./middlewares/errorHandler");
-const {
-  sendMonthlyRentReminders,
-} = require("./helpers/reminders/rentReminderService");
 const { expireStaleBookings } = require("./helpers/booking/expireBookings");
 const { startCheckOutReminderCron } = require("./cron/checkOutReminderCron");
-const { startTenantLeaseExpiryCron } = require("./cron/tenantLeaseExpiryCron");
 const { startAutoCompleteBookingsCron } = require("./cron/autoCompleteBookingsCron");
 
 const cors = require("cors");
@@ -70,11 +66,7 @@ const isAllowedOrigin = (origin) => {
 };
 
 const isPaymentGatewayCallbackPath = (reqPath = "") =>
-  reqPath.includes("/payments/booking/") ||
-  reqPath.includes("/payments/subscription/") ||
-  reqPath.includes("/payments/ssl/") ||
-  reqPath.includes("/payment/subscription/") ||
-  reqPath.includes("/payment/ssl/");
+  reqPath.includes("/payments/booking/");
 
 app.use(
   cors((req, callback) => {
@@ -111,21 +103,7 @@ const startServer = async () => {
     }, 60 * 1000);
 
     startCheckOutReminderCron();
-    startTenantLeaseExpiryCron();
     startAutoCompleteBookingsCron();
-
-    // Daily scheduler for due and 10th-of-month overdue rent reminders
-    let lastRunDate = "";
-    const reminderHour = Number(process.env.RENT_REMINDER_HOUR ?? 9);
-    setInterval(() => {
-      const now = new Date();
-      const date = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
-      if (now.getHours() !== reminderHour || lastRunDate === date) return;
-      lastRunDate = date;
-      sendMonthlyRentReminders().catch((error) =>
-        console.error("Rent reminder job failed:", error.message),
-      );
-    }, 60 * 1000);
   }
 
   app.listen(PORT, () => {

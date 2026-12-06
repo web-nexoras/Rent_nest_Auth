@@ -16,7 +16,7 @@ const getPublicUnitCalendar = asyncHandler(async (req, res) => {
 
   const unit = await unitSchema
     .findById(id)
-    .select("unitNumber floor floorLevel view isBookable assignedTenant category")
+    .select("unitNumber floor floorLevel view isBookable category")
     .lean();
 
   if (!unit) {
@@ -53,7 +53,7 @@ const getPublicUnitCalendar = asyncHandler(async (req, res) => {
       floor: unit.floor,
       floorLevel: unit.floorLevel,
       view: unit.view,
-      isBookable: unit.isBookable && !unit.assignedTenant,
+      isBookable: Boolean(unit.isBookable),
     },
     from,
     to,

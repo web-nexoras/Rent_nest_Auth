@@ -53,6 +53,7 @@ const propertySchema = new mongoose.Schema(
       min: 0,
       default: 500,
     },
+    // Deprecated: bookings always use instant hold; kept only for legacy documents.
     approvalMode: {
       type: String,
       enum: ["manual", "instant"],

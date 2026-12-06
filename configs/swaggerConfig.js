@@ -3,10 +3,10 @@ const baseUrl = process.env.BASE_URL || "/api/v1";
 const swaggerSpec = {
   openapi: "3.0.3",
   info: {
-    title: "Rent Nest — Commercial Property & Rental Management API",
+    title: "Rent Nest — Stay & Property Booking API",
     version: "2.0.0",
     description:
-      "Enterprise-grade REST API for **Rent Nest** featuring Redis read-through caching, Dual Identifier Auth (Email or Phone + strict regex + 6-char password gate), 48-Unit Building Matrix (`A-101` to `L-1204`), Fixed Unit Rent enforcement, SSLCommerz Online Payment Gateway, scheduled checkout notifications, and 2-Stage (Due Day + 10th of the Month) Overdue & Reminder Automation.",
+      "REST API for **Rent Nest** featuring Redis read-through caching, Dual Identifier Auth (Email or Phone), Unit & Category Inventory, Instant-Hold Bookings, SSLCommerz Online Payment Gateway, Stay Extension, Maintenance, Notices, and Automated Check-out/Overdue Alerts.",
     contact: {
       name: "Rent Nest Engineering",
     },
@@ -26,41 +26,27 @@ const swaggerSpec = {
     {
       name: "Auth & Profile",
       description:
-        "Sign up, OTP, Email/Phone Sign in, Password Reset & Profile (Frontend: LoginPage, SignupPage, VerifyOtpPage, ProfilePage)",
+        "Sign up, OTP, Email/Phone Sign in, Password Reset & Profile",
     },
     {
       name: "Dashboard",
-      description:
-        "Admin & Tenant Executive Summaries (Frontend: AdminDashboardPage, TenantDashboardPage)",
-    },
-    {
-      name: "Tenants",
-      description:
-        "Admin Direct Tenant Onboarding, Full Edit, Approval & Status (Frontend: AdminTenantsPage)",
+      description: "Admin Booking & Occupancy Analytics",
     },
     {
       name: "Units",
-      description:
-        "48-Unit Building Seeder, Live Flat Matrix & Unit CRUD (Frontend: AdminUnitsPage, TenantUnitPage)",
-    },
-    {
-      name: "Payments & SSLCommerz",
-      description:
-        "Fixed-Rent Payment Submission, SSLCommerz Gateway, Verification, Overdue & Reminders (Frontend: TenantPaymentsPage, AdminPaymentsPage, AdminReportsPage)",
+      description: "Unit Status Matrix & Unit CRUD",
     },
     {
       name: "Maintenance",
-      description:
-        "Repair Tickets & Status Tracking (Frontend: TenantMaintenancePage, AdminMaintenancePage)",
+      description: "Repair Tickets & Status Tracking tied to active stays",
     },
     {
       name: "Notices",
-      description:
-        "Building Announcements & Resident Comments (Frontend: NoticesPage, NoticeDetailPage)",
+      description: "Building Announcements & Resident Comments",
     },
     { name: "Public Booking", description: "Guest-facing property, categories, availability, quotes, booking lifecycle, and contact form (no login required)" },
     { name: "Booking Payments", description: "SSLCommerz online payment initialization, validation callbacks, and IPN for bookings" },
-    { name: "Admin Bookings & Property", description: "Admin management for property settings, room categories, bookings, maintenance blocks, calendar, stats, and contact messages" },
+    { name: "Admin Bookings & Property", description: "Admin management for property settings, room categories, bookings, booking payments, maintenance blocks, calendar, stats, and contact messages" },
   ],
   components: {
     securitySchemes: {
@@ -118,95 +104,6 @@ const swaggerSpec = {
           },
           phone: { type: "string", example: "01712345678" },
           password: { type: "string", minLength: 6, example: "secret123" },
-        },
-      },
-      AdminCreateTenantRequest: {
-        type: "object",
-        required: ["name", "email", "phone", "password"],
-        properties: {
-          name: { type: "string", example: "Karim Ahmed" },
-          email: {
-            type: "string",
-            format: "email",
-            example: "karim@gmail.com",
-          },
-          phone: { type: "string", example: "01812345678" },
-          password: { type: "string", minLength: 6, example: "welcome123" },
-          unitId: {
-            type: "string",
-            description: "Optional vacant Unit ObjectId to assign immediately",
-            example: "672fa91c8e91bc0012a34567",
-          },
-          nidNumber: { type: "string", example: "1994123456789" },
-          occupation: { type: "string", example: "Software Engineer" },
-          presentAddress: { type: "string", example: "123 Main Street" },
-          permanentAddress: { type: "string", example: "Sylhet" },
-        },
-      },
-      AdminUpdateTenantRequest: {
-        type: "object",
-        properties: {
-          name: { type: "string", example: "Karim Ahmed Updated" },
-          email: {
-            type: "string",
-            format: "email",
-            example: "karim.new@gmail.com",
-          },
-          phone: { type: "string", example: "01899887766" },
-          password: {
-            type: "string",
-            minLength: 6,
-            description: "Optional: resets tenant password if provided",
-          },
-          unitId: {
-            type: "string",
-            nullable: true,
-            description:
-              "Pass a vacant Unit ID to reassign flat, or empty string to unassign",
-          },
-          approvalStatus: {
-            type: "string",
-            enum: ["pending", "approved", "rejected"],
-          },
-          isActive: { type: "boolean" },
-          nidNumber: { type: "string" },
-          occupation: { type: "string" },
-          presentAddress: { type: "string" },
-          permanentAddress: { type: "string" },
-        },
-      },
-      SubmitPaymentRequest: {
-        type: "object",
-        required: ["month", "paymentMethod"],
-        properties: {
-          month: {
-            type: "string",
-            example: "2026-11",
-            description: "Billing month in YYYY-MM format",
-          },
-          paymentMethod: {
-            type: "string",
-            enum: ["bKash", "Nagad", "Rocket", "Upay", "Bank", "Cash"],
-            example: "bKash",
-          },
-          transactionId: {
-            type: "string",
-            example: "TRX987654321",
-            description:
-              "Required for all methods except Cash (Amount is strictly locked to the assigned unit's fixed rent)",
-          },
-        },
-      },
-      SslInitRequest: {
-        type: "object",
-        required: ["month"],
-        properties: {
-          month: {
-            type: "string",
-            example: "2026-11",
-            description:
-              "Billing month in YYYY-MM format (Amount is automatically locked to unit's rentAmount)",
-          },
         },
       },
     },
@@ -394,7 +291,7 @@ const swaggerSpec = {
       put: {
         tags: ["Auth & Profile"],
         security: [{ cookieAuth: [] }],
-        summary: "Update own profile & avatar image (Page: ProfilePage.jsx)",
+        summary: "Update own profile & avatar image",
         requestBody: {
           content: {
             "multipart/form-data": {
@@ -402,10 +299,7 @@ const swaggerSpec = {
                 type: "object",
                 properties: {
                   name: { type: "string" },
-                  occupation: { type: "string" },
-                  nidNumber: { type: "string" },
-                  presentAddress: { type: "string" },
-                  permanentAddress: { type: "string" },
+                  phone: { type: "string" },
                   profileImage: { type: "string", format: "binary" },
                 },
               },
@@ -419,170 +313,8 @@ const swaggerSpec = {
       get: {
         tags: ["Dashboard"],
         security: [{ cookieAuth: [] }],
-        summary:
-          "Admin Executive Dashboard KPIs, Expected vs Collected Revenue & 6-Month Trend [Redis Cached] (Page: AdminDashboardPage.jsx)",
+        summary: "Admin Dashboard KPIs, Booking Revenue & Occupancy Stats [Redis Cached]",
         responses: { 200: { description: "Admin dashboard metrics" } },
-      },
-    },
-    "/admin/tenant": {
-      get: {
-        tags: ["Dashboard"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Tenant Dashboard Summary, 10th Overdue Countdown & Reminder Alerts [Redis Cached] (Page: TenantDashboardPage.jsx)",
-        responses: { 200: { description: "Tenant dashboard summary" } },
-      },
-    },
-    "/admin/tenants": {
-      get: {
-        tags: ["Tenants"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "List & search all tenants with pagination [Redis Cached] (Page: AdminTenantsPage.jsx)",
-        parameters: [
-          {
-            name: "page",
-            in: "query",
-            schema: { type: "integer", default: 1 },
-          },
-          {
-            name: "limit",
-            in: "query",
-            schema: { type: "integer", default: 10 },
-          },
-          {
-            name: "status",
-            in: "query",
-            schema: {
-              type: "string",
-              enum: ["pending", "approved", "rejected"],
-            },
-          },
-          { name: "search", in: "query", schema: { type: "string" } },
-        ],
-        responses: { 200: { description: "Paginated tenant list" } },
-      },
-    },
-    "/admin/tenants/create": {
-      post: {
-        tags: ["Tenants"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Admin Direct Tenant Creation + Immediate Flat Assignment (Page: AdminTenantsPage.jsx / AdminUnitsPage.jsx)",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/AdminCreateTenantRequest" },
-            },
-          },
-        },
-        responses: {
-          201: {
-            description:
-              "Tenant created, auto-approved, assigned to unit, and emailed credentials",
-          },
-          409: { description: "Email, phone, or unit already taken" },
-        },
-      },
-    },
-    "/admin/tenants/{id}": {
-      patch: {
-        tags: ["Tenants"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Admin Full Edit of Any Tenant (Name, Email, Phone, Password, NID, Unit Reassign) (Page: AdminTenantsPage.jsx)",
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/AdminUpdateTenantRequest" },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Tenant updated and unit assignment synchronized",
-          },
-        },
-      },
-      delete: {
-        tags: ["Tenants"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Remove tenant account & free assigned unit (Page: AdminTenantsPage.jsx)",
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: { 200: { description: "Tenant removed" } },
-      },
-    },
-    "/admin/tenants/{id}/approval": {
-      patch: {
-        tags: ["Tenants"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Approve or reject a pending tenant registration with optional unit assignment (Page: AdminTenantsPage.jsx)",
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                required: ["approvalStatus"],
-                properties: {
-                  approvalStatus: {
-                    type: "string",
-                    enum: ["approved", "rejected"],
-                  },
-                  unitId: {
-                    type: "string",
-                    description: "Optional vacant unit ID",
-                  },
-                },
-              },
-            },
-          },
-        },
-        responses: { 200: { description: "Approval status updated" } },
-      },
-    },
-    "/admin/tenants/{id}/toggle-active": {
-      patch: {
-        tags: ["Tenants"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Activate or deactivate a tenant account (Page: AdminTenantsPage.jsx)",
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: { 200: { description: "Tenant active state toggled" } },
       },
     },
     "/unit/seed-building": {
@@ -680,301 +412,41 @@ const swaggerSpec = {
         responses: { 200: { description: "Unit deleted" } },
       },
     },
-    "/unit/assign-tenant/{id}": {
-      patch: {
-        tags: ["Units"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Assign an approved tenant to a vacant unit (Page: AdminUnitsPage.jsx)",
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: {
-          200: {
-            description: "Tenant assigned; unit includes the assignment month",
-          },
-        },
-      },
-    },
-    "/unit/unassign-tenant/{id}": {
-      patch: {
-        tags: ["Units"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Unassign tenant from unit and mark unit vacant (Page: AdminUnitsPage.jsx)",
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: { 200: { description: "Tenant unassigned" } },
-      },
-    },
-    "/unit/my-unit": {
-      get: {
-        tags: ["Units"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Get tenant's own assigned unit & fixed rent schedule [Redis Cached] (Page: TenantUnitPage.jsx)",
-        responses: { 200: { description: "Assigned unit details" } },
-      },
-    },
     "/unit/single-unit/{id}": {
       get: {
         tags: ["Units"],
         security: [{ cookieAuth: [] }],
-        summary: "Get a unit by ID for an approved tenant or admin",
+        summary: "Get a unit by ID for an active stay guest or admin",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
         responses: { 200: { description: "Unit details" }, 404: { description: "Unit not found" } },
       },
     },
-    "/payment/submit": {
-      post: {
-        tags: ["Payments & SSLCommerz"],
+    "/account/stay": {
+      get: {
+        tags: ["Auth & Profile"],
         security: [{ cookieAuth: [] }],
-        summary:
-          "Submit manual rent payment for the assignment month onward (Amount strictly locked to assigned unit's rentAmount) (Page: TenantPaymentsPage.jsx)",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/SubmitPaymentRequest" },
-            },
-          },
-        },
-        responses: {
-          201: { description: "Payment submitted with unit's fixed rent" },
-        },
+        summary: "Get authenticated customer's stays grouped as current, upcoming, past plus active feature flags",
+        responses: { 200: { description: "Account stay summary" } },
       },
     },
-    "/payment/ssl/init": {
-      post: {
-        tags: ["Payments & SSLCommerz"],
+    "/bookings/attention": {
+      get: {
+        tags: ["Admin Bookings & Property"],
         security: [{ cookieAuth: [] }],
-        summary:
-          "Initialize SSLCommerz Online Payment Session with locked unit rent (Page: TenantPaymentsPage.jsx / TenantDashboardPage.jsx)",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/SslInitRequest" },
-            },
-          },
-        },
-        responses: {
-          200: {
-            description: "Returns SSLCommerz gatewayUrl and locked amount",
-          },
-        },
+        summary: "List overdue, refund_due, and unpaid near-expiry bookings needing admin attention",
+        responses: { 200: { description: "Attention bookings" } },
       },
     },
-    "/payments/subscription/success": {
-      post: {
-        tags: ["Payments & SSLCommerz"],
-        summary:
-          "SSLCommerz Success Callback — Auto-verifies payment, emails receipt, and redirects to frontend",
-        responses: {
-          302: { description: "Verifies and settles payment, then redirects to /tenant/payments?ssl=success&paymentId={id}&month={YYYY-MM}" },
-        },
-      },
+    "/admin/booking-payments": {
       get: {
-        tags: ["Payments & SSLCommerz"],
-        summary: "SSLCommerz success callback for GET based gateway responses",
-        responses: { 302: { description: "Verifies and settles payment, then redirects with paymentId and month" } },
-      },
-    },
-    "/payments/subscription/fail": {
-      post: {
-        tags: ["Payments & SSLCommerz"],
-        summary: "SSLCommerz rent payment failure callback",
-        responses: { 302: { description: "Redirects to /tenant/payments?ssl=failed" } },
-      },
-      get: {
-        tags: ["Payments & SSLCommerz"],
-        summary: "SSLCommerz rent payment failure callback for GET responses",
-        responses: { 302: { description: "Redirects to /tenant/payments?ssl=failed" } },
-      },
-    },
-    "/payments/subscription/cancel": {
-      post: {
-        tags: ["Payments & SSLCommerz"],
-        summary: "SSLCommerz rent payment cancellation callback",
-        responses: { 302: { description: "Redirects to /tenant/payments?ssl=cancelled" } },
-      },
-      get: {
-        tags: ["Payments & SSLCommerz"],
-        summary: "SSLCommerz rent payment cancellation callback for GET responses",
-        responses: { 302: { description: "Redirects to /tenant/payments?ssl=cancelled" } },
-      },
-    },
-    "/payment/my-payments": {
-      get: {
-        tags: ["Payments & SSLCommerz"],
+        tags: ["Admin Bookings & Property"],
         security: [{ cookieAuth: [] }],
-        summary:
-          "Get tenant's payment history from the current unit's assignment month onward [Redis Cached] (Page: TenantPaymentsPage.jsx)",
-        responses: { 200: { description: "List of tenant payments" } },
-      },
-    },
-    "/payment/receipt/{id}": {
-      get: {
-        tags: ["Payments & SSLCommerz"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Get official verified payment receipt [Redis Cached] (Page: TenantPaymentsPage.jsx)",
+        summary: "List BookingPayment transactions with filters",
         parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
+          { name: "status", in: "query", schema: { type: "string" } },
+          { name: "method", in: "query", schema: { type: "string" } },
         ],
-        responses: { 200: { description: "Receipt details" } },
-      },
-    },
-    "/payment/all-payments": {
-      get: {
-        tags: ["Payments & SSLCommerz"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Admin paginated payment ledger [Redis Cached] (Page: AdminPaymentsPage.jsx)",
-        parameters: [
-          { name: "page", in: "query", schema: { type: "integer" } },
-          {
-            name: "status",
-            in: "query",
-            schema: {
-              type: "string",
-              enum: ["pending", "verified", "rejected"],
-            },
-          },
-          {
-            name: "month",
-            in: "query",
-            schema: { type: "string", example: "2026-11" },
-          },
-        ],
-        responses: { 200: { description: "Paginated payments" } },
-      },
-    },
-    "/payment/verify/{id}": {
-      patch: {
-        tags: ["Payments & SSLCommerz"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Verify a pending manual payment & email receipt (Page: AdminPaymentsPage.jsx)",
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: { 200: { description: "Payment verified" } },
-      },
-    },
-    "/payment/reject/{id}": {
-      patch: {
-        tags: ["Payments & SSLCommerz"],
-        security: [{ cookieAuth: [] }],
-        summary: "Reject a pending payment (Page: AdminPaymentsPage.jsx)",
-        parameters: [
-          {
-            name: "id",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        responses: { 200: { description: "Payment rejected" } },
-      },
-    },
-    "/payment/overdue": {
-      get: {
-        tags: ["Payments & SSLCommerz"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "List unpaid/overdue tenants (10th of the month rule + reminder history) [Redis Cached] (Page: AdminReportsPage.jsx)",
-        parameters: [
-          {
-            name: "month",
-            in: "query",
-            schema: { type: "string", example: "2026-11" },
-          },
-        ],
-        responses: {
-          200: { description: "Overdue tenants with reminderCount" },
-        },
-      },
-    },
-    "/payment/monthly-report": {
-      get: {
-        tags: ["Payments & SSLCommerz"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Monthly financial collection report [Redis Cached] (Page: AdminReportsPage.jsx)",
-        parameters: [
-          {
-            name: "month",
-            in: "query",
-            schema: { type: "string", example: "2026-11" },
-          },
-        ],
-        responses: { 200: { description: "Monthly collection breakdown" } },
-      },
-    },
-    "/payment/remind/{tenantId}": {
-      post: {
-        tags: ["Payments & SSLCommerz"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Send 1-click rent/overdue reminder email & in-app alert to a tenant (Page: AdminDashboardPage.jsx / AdminReportsPage.jsx)",
-        parameters: [
-          {
-            name: "tenantId",
-            in: "path",
-            required: true,
-            schema: { type: "string" },
-          },
-        ],
-        requestBody: {
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                properties: {
-                  month: { type: "string", example: "2026-11" },
-                  note: {
-                    type: "string",
-                    example: "Please clear your rent by the 10th.",
-                  },
-                },
-              },
-            },
-          },
-        },
-        responses: {
-          200: { description: "Reminder sent and reminderCount incremented" },
-        },
-      },
-    },
-    "/payment/remind-all": {
-      post: {
-        tags: ["Payments & SSLCommerz"],
-        security: [{ cookieAuth: [] }],
-        summary:
-          "Send bulk rent/overdue reminders to all unpaid occupied flats (Page: AdminDashboardPage.jsx / AdminReportsPage.jsx)",
-        responses: { 200: { description: "Bulk reminders dispatched" } },
+        responses: { 200: { description: "Paginated booking payment list" } },
       },
     },
     "/maintenance/create": {
@@ -1340,7 +812,7 @@ const swaggerSpec = {
       patch: {
         tags: ["Admin Bookings & Property"],
         security: [{ cookieAuth: [] }],
-        summary: "Update property settings, fees, approvalMode, hold windows, modules, payments, policies",
+        summary: "Update property settings, fees, hold windows, modules, payments, policies (approvalMode deprecated & ignored)",
         responses: { 200: { description: "Updated property settings" } },
       },
     },
@@ -1437,18 +909,18 @@ const swaggerSpec = {
       patch: {
         tags: ["Admin Bookings & Property"],
         security: [{ cookieAuth: [] }],
-        summary: "Approve pending booking and start payment hold timer",
+        summary: "Legacy-only: approve an existing pending booking (409 for any other status)",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
-        responses: { 200: { description: "Booking approved" } },
+        responses: { 200: { description: "Legacy pending booking approved" }, 409: { description: "Booking is not pending" } },
       },
     },
     "/admin/bookings/{id}/reject": {
       patch: {
         tags: ["Admin Bookings & Property"],
         security: [{ cookieAuth: [] }],
-        summary: "Reject booking and release UnitNight slots",
+        summary: "Legacy-only: reject an existing pending booking and release nights (409 for any other status)",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
-        responses: { 200: { description: "Booking rejected" } },
+        responses: { 200: { description: "Legacy pending booking rejected" }, 409: { description: "Booking is not pending" } },
       },
     },
     "/admin/bookings/{id}/cancel": {

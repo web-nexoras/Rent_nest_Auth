@@ -5,6 +5,7 @@ const { isValidDateStr } = require("../../helpers/booking/dates");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
 const { parsePagination } = require("../../helpers/pagination");
 const { isCheckOutDue } = require("../../helpers/booking/checkOutReminderService");
+const { computeOverdueInfo } = require("../../helpers/booking/stayService");
 
 // GET /api/v1/admin/bookings
 const getAdminBookings = asyncHandler(async (req, res) => {
@@ -31,7 +32,7 @@ const getAdminBookings = asyncHandler(async (req, res) => {
     ];
   }
 
-  const [bookings, total] = await Promise.all([
+  const [bookings, total, legacyPendingCount] = await Promise.all([
     bookingSchema
       .find(filter)
       .populate("property", "timezone checkOutTime")
@@ -42,18 +43,27 @@ const getAdminBookings = asyncHandler(async (req, res) => {
       .limit(limit)
       .lean(),
     bookingSchema.countDocuments(filter),
+    bookingSchema.countDocuments({ status: "pending" }),
   ]);
 
+  const now = new Date();
   return res.status(200).json({
     success: true,
     page,
     limit,
     total,
+    legacyPendingCount,
     pages: Math.ceil(total / limit) || 1,
-    bookings: bookings.map((booking) => ({
-      ...booking,
-      checkoutDue: booking.status === "checked_in" && isCheckOutDue(booking, new Date()),
-    })),
+    bookings: bookings.map((booking) => {
+      const { overdue, overdueMinutes } = computeOverdueInfo({ booking, now });
+      return {
+        ...booking,
+        overdue,
+        overdueMinutes,
+        checkoutDue:
+          ["confirmed", "checked_in"].includes(booking.status) && isCheckOutDue(booking, now),
+      };
+    }),
   });
 });
 

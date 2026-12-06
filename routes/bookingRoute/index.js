@@ -6,6 +6,7 @@ const { getAdminBookingStats } = require("../../controllers/bookings/getAdminBoo
 const { getAttentionBookings } = require("../../controllers/bookings/getAttentionBookings");
 const { getAdminBookingById } = require("../../controllers/bookings/getAdminBookingById");
 const { getAdminBookingInvoice } = require("../../controllers/bookings/getAdminBookingInvoice");
+const { getAdminBookingPayments } = require("../../controllers/bookings/getAdminBookingPayments");
 const { approveBooking } = require("../../controllers/bookings/approveBooking");
 const { rejectBooking } = require("../../controllers/bookings/rejectBooking");
 const { adminCancelBooking } = require("../../controllers/bookings/adminCancelBooking");
@@ -19,16 +20,22 @@ const { removeMaintenanceBlock } = require("../../controllers/bookings/removeMai
 const { getAdminCalendar } = require("../../controllers/bookings/getAdminCalendar");
 const { getContactMessages } = require("../../controllers/contact/getContactMessages");
 const { updateContactMessage } = require("../../controllers/contact/updateContactMessage");
+const { getAccountStay } = require("../../controllers/account/getAccountStay");
 const { authMiddleware } = require("../../middlewares/authMiddleware");
 const { checkActive } = require("../../middlewares/checkActive");
 const { adminOnly } = require("../../middlewares/adminOnly");
 
 const requireAdmin = [authMiddleware, checkActive, adminOnly];
 
+// Customer account stay summary
+router.get("/account/stay", authMiddleware, checkActive, getAccountStay);
+
 // Bookings management (keep /stats and /attention before /:id)
 router.get("/admin/bookings", ...requireAdmin, getAdminBookings);
 router.get("/admin/bookings/stats", ...requireAdmin, getAdminBookingStats);
 router.get("/admin/bookings/attention", ...requireAdmin, getAttentionBookings);
+router.get("/bookings/attention", ...requireAdmin, getAttentionBookings);
+router.get("/admin/booking-payments", ...requireAdmin, getAdminBookingPayments);
 router.post("/admin/bookings", ...requireAdmin, createAdminBooking);
 router.get("/admin/bookings/:id", ...requireAdmin, getAdminBookingById);
 router.get("/admin/bookings/:id/invoice", ...requireAdmin, getAdminBookingInvoice);

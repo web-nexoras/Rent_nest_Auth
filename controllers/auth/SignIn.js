@@ -110,7 +110,6 @@ const signin = asyncHandler(async (req, res) => {
         profileImage: user.profileImage,
         approvalStatus: user.approvalStatus,
         isActive: user.isActive,
-        assignedUnit: user.assignedUnit,
       },
     });
 });

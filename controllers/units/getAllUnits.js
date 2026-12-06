@@ -6,17 +6,15 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const getAllUnits = asyncHandler(async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
-  const { status, search } = req.query;
+  const { isBookable, category, search } = req.query;
   const filter = {};
 
-  if (status) {
-    if (!["vacant", "occupied"].includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Status must be vacant or occupied",
-      });
-    }
-    filter.status = status;
+  if (isBookable !== undefined && isBookable !== "") {
+    filter.isBookable = String(isBookable).toLowerCase() === "true";
+  }
+
+  if (category) {
+    filter.category = category;
   }
 
   if (typeof search === "string" && search.trim()) {
@@ -27,8 +25,8 @@ const getAllUnits = asyncHandler(async (req, res) => {
 
   const units = await unitSchema
     .find(filter)
-    .populate("assignedTenant", "name email phone")
-    .sort({ unitNumber: 1 })
+    .populate("category", "name slug nightlyRate")
+    .sort({ floorLevel: 1, unitNumber: 1 })
     .skip(skip)
     .limit(limit);
 

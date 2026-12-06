@@ -22,7 +22,7 @@ const rejectBooking = asyncHandler(async (req, res) => {
     req.body?.adminNotes !== undefined ? { adminNotes: String(req.body.adminNotes).trim() } : {};
 
   const booking = await bookingSchema.findOneAndUpdate(
-    { _id: existing._id, status: { $in: ["pending", "approved"] } },
+    { _id: existing._id, status: "pending" },
     {
       $set: {
         status: "rejected",
@@ -47,7 +47,7 @@ const rejectBooking = asyncHandler(async (req, res) => {
     const current = await bookingSchema.findById(existing._id).select("status").lean();
     return res.status(409).json({
       success: false,
-      message: `Cannot reject booking in '${current?.status || existing.status}' status`,
+      message: `Only legacy pending bookings can be rejected (current status: ${current?.status || existing.status}). Use cancel for active bookings.`,
     });
   }
 

@@ -211,9 +211,6 @@ async function seedTestPropertyAndUnits() {
           nightlyPremium,
           sizeSqft: tier.sizeSqft,
           bedrooms: tier.bedrooms,
-          rentAmount: tier.baseRent + monthlyPremium,
-          rentDueDay: 5,
-          status: "vacant",
           description: tier.description,
         });
       }
@@ -235,7 +232,7 @@ async function resetTestBookingData() {
     guestNoteSchema.deleteMany({}),
     auditLogSchema.deleteMany({}),
   ]);
-  await unitSchema.updateMany({ assignedTenant: null }, { $set: { isBookable: true } });
+  await unitSchema.updateMany({}, { $set: { isBookable: true } });
   const result = await seedTestPropertyAndUnits();
   await invalidateCache("*");
   return result;

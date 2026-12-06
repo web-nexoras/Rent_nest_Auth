@@ -21,22 +21,20 @@ const {
 } = require("../../controllers/maintenance/updateMaintenance");
 
 const { adminOnly } = require("../../middlewares/adminOnly");
-const { requireApproved } = require("../../middlewares/requireApproved");
 const { cacheGet, clearCacheOnSuccess } = require("../../middlewares/redisCache");
 
 const clearMaintenanceCache = clearCacheOnSuccess("maintenance", "admin", "tenant");
 
 router.post(
   "/create",
-  requireApproved,
   clearMaintenanceCache,
   imageUpload.array("images", 3),
   createMaintenance,
 );
-router.get("/getmy", requireApproved, cacheGet("maintenance", 20), getMyMaintenance);
+router.get("/getmy", cacheGet("maintenance", 20), getMyMaintenance);
 router.get("/getall", adminOnly, cacheGet("maintenance", 20), getAllMaintenance);
-router.get("/single/:id", requireApproved, cacheGet("maintenance", 20), getSingleMaintenance);
-router.delete("/del/:id", requireApproved, clearMaintenanceCache, deleteMaintenance);
+router.get("/single/:id", cacheGet("maintenance", 20), getSingleMaintenance);
+router.delete("/del/:id", clearMaintenanceCache, deleteMaintenance);
 router.patch("/update/:id", adminOnly, clearMaintenanceCache, updateMaintenanceStatus);
 
 module.exports = router;

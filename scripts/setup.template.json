@@ -63,8 +63,6 @@
       "category": "your-category-slug",
       "view": "",
       "nightlyPremium": 0,
-      "rentAmount": 0,
-      "rentDueDay": 5,
       "isBookable": true,
       "description": ""
     }

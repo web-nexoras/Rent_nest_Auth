@@ -226,8 +226,6 @@ describe("BE-P Production Readiness Verification", () => {
           category: "deluxe-studio",
           view: "Harbor View",
           nightlyPremium: 0,
-          rentAmount: 24000,
-          rentDueDay: 5,
         },
         {
           unitNumber: "S-102",
@@ -236,8 +234,6 @@ describe("BE-P Production Readiness Verification", () => {
           category: "deluxe-studio",
           view: "City View",
           nightlyPremium: 200,
-          rentAmount: 25000,
-          rentDueDay: 5,
         },
       ],
     };
@@ -271,33 +267,49 @@ describe("BE-P Production Readiness Verification", () => {
     assert.equal(applyRes2.units.updated, 2);
     assert.equal(await unitSchema.countDocuments({}), 2);
 
-    // Protect unit with assignedTenant unless --force is passed
-    const tenant = await authSchema.create({
-      name: "Assigned Resident",
-      email: "resident@sunrise-tower.com",
-      phone: "01911223344",
-      password: "password123",
-      role: "tenant",
-      approvalStatus: "approved",
-      isVerified: true,
-    });
+    // Protect unit with existing booking unless --force is passed
     const s101 = await unitSchema.findOne({ unitNumber: "S-101" });
-    await unitSchema.updateOne({ _id: s101._id }, { $set: { assignedTenant: tenant._id, status: "occupied" } });
+    const propDoc = await propertySchema.findOne({});
+    const catDoc = await categorySchema.findOne({});
+    await bookingSchema.create({
+      property: propDoc._id,
+      code: "RN-PROT01",
+      unit: s101._id,
+      unitNumber: s101.unitNumber,
+      category: catDoc._id,
+      categoryName: catDoc.name,
+      guest: { name: "Protected Guest", email: "protected@sunrise-tower.com", phone: "01911223344" },
+      adults: 1,
+      checkIn: futureDate(5),
+      checkOut: futureDate(7),
+      nights: 2,
+      rateType: "nightly",
+      pricing: {
+        baseNightlyRate: 1000,
+        effectiveNightlyRate: 1000,
+        rateType: "nightly",
+        baseSubtotal: 2000,
+        subtotal: 2000,
+        nights: 2,
+        total: 2000,
+      },
+      status: "confirmed",
+    });
 
-    setupPayload.units[0].rentAmount = 29000;
-    setupPayload.units[1].rentAmount = 27000;
+    setupPayload.units[0].nightlyPremium = 500;
+    setupPayload.units[1].nightlyPremium = 350;
     fs.writeFileSync(setupFile, JSON.stringify(setupPayload, null, 2));
 
     const protectedRun = await setupProperty({ filePath: setupFile, apply: true, force: false });
     assert.equal(protectedRun.units.updated, 1);
     assert.equal(protectedRun.units.skippedProtected.length, 1);
     assert.equal(protectedRun.units.skippedProtected[0].unitNumber, "S-101");
-    assert.equal((await unitSchema.findOne({ unitNumber: "S-101" }).lean()).rentAmount, 24000);
-    assert.equal((await unitSchema.findOne({ unitNumber: "S-102" }).lean()).rentAmount, 27000);
+    assert.equal((await unitSchema.findOne({ unitNumber: "S-101" }).lean()).nightlyPremium, 0);
+    assert.equal((await unitSchema.findOne({ unitNumber: "S-102" }).lean()).nightlyPremium, 350);
 
     const forceRun = await setupProperty({ filePath: setupFile, apply: true, force: true });
     assert.equal(forceRun.units.updated, 2);
-    assert.equal((await unitSchema.findOne({ unitNumber: "S-101" }).lean()).rentAmount, 29000);
+    assert.equal((await unitSchema.findOne({ unitNumber: "S-101" }).lean()).nightlyPremium, 500);
 
     // Reject invalid / non-monotonic setup without touching DB
     const badFile = path.join(tmpDir, "bad-setup.json");
@@ -392,7 +404,6 @@ describe("BE-P Production Readiness Verification", () => {
       category: category._id,
       floor: "Floor 1",
       floorLevel: 1,
-      rentAmount: 20000,
       isBookable: true,
     });
 
@@ -461,13 +472,11 @@ describe("BE-P Production Readiness Verification", () => {
       unitNumber: "L-101",
       property: property._id,
       category: realCat._id,
-      rentAmount: 18000,
     });
     await unitSchema.create({
       unitNumber: "EXTRA-999",
       property: property._id,
       category: extraCat._id,
-      rentAmount: 12000,
     });
 
     await bookingSchema.create({

@@ -1,81 +1,21 @@
 const bookingSchema = require("../../models/bookingSchema");
 const bookingEmails = require("../email/bookingEmails");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const { getZonedDateTimeUtcMs } = require("./dates");
 
 let inFlightLifecycleRun = null;
-
-const TIME_FORMAT_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
-const DATE_FORMAT_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-const getZonedDateTimeParts = (date, timezone) => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-
-  const lookup = {};
-  for (const part of parts) {
-    if (part.type !== "literal") lookup[part.type] = Number(part.value);
-  }
-  return lookup;
-};
 
 /**
  * Converts (checkOut date string + property checkOutTime) in the property's IANA timezone
  * into a UTC epoch timestamp (ms).
  */
-const getCheckOutDeadlineUtcMs = ({ checkOut, checkOutTime = "11:00", timezone = "Asia/Dhaka" }) => {
-  const dateMatch = DATE_FORMAT_REGEX.exec(String(checkOut || "").trim());
-  if (!dateMatch) return null;
-
-  const year = Number(dateMatch[1]);
-  const month = Number(dateMatch[2]);
-  const day = Number(dateMatch[3]);
-  const cleanTime = TIME_FORMAT_REGEX.test(checkOutTime || "") ? checkOutTime : "11:00";
-  const [hour, minute] = cleanTime.split(":").map(Number);
-
-  const tz = timezone || "Asia/Dhaka";
-  const targetAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
-
-  const resolveInZone = (zoneName) => {
-    const parts = getZonedDateTimeParts(new Date(targetAsUtcMs), zoneName);
-    const zonedAsUtcMs = Date.UTC(
-      parts.year,
-      parts.month - 1,
-      parts.day,
-      parts.hour === 24 ? 0 : parts.hour,
-      parts.minute,
-      0,
-      0,
-    );
-    let candidate = targetAsUtcMs - (zonedAsUtcMs - targetAsUtcMs);
-
-    // Second pass corrects any offset shift across a DST transition
-    const checkParts = getZonedDateTimeParts(new Date(candidate), zoneName);
-    const checkAsUtcMs = Date.UTC(
-      checkParts.year,
-      checkParts.month - 1,
-      checkParts.day,
-      checkParts.hour === 24 ? 0 : checkParts.hour,
-      checkParts.minute,
-      0,
-      0,
-    );
-    candidate -= checkAsUtcMs - targetAsUtcMs;
-    return candidate;
-  };
-
-  try {
-    return resolveInZone(tz);
-  } catch {
-    return resolveInZone("Asia/Dhaka");
-  }
-};
+const getCheckOutDeadlineUtcMs = ({ checkOut, checkOutTime = "11:00", timezone = "Asia/Dhaka" }) =>
+  getZonedDateTimeUtcMs({
+    dateStr: checkOut,
+    timeStr: checkOutTime,
+    timezone,
+    fallbackTime: "11:00",
+  });
 
 const getAdminAlertEmail = (property) =>
   (process.env.NOTIFY_EMAIL || property?.contact?.email || "").trim();
@@ -85,8 +25,9 @@ const getGraceHours = () => {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 2;
 };
 
+// Defaults to false so overdue bookings stay flagged until admin Check-out.
 const isAutoCompleteEnabled = () =>
-  String(process.env.AUTO_COMPLETE_ENABLED ?? "true").toLowerCase() !== "false";
+  String(process.env.AUTO_COMPLETE_ENABLED ?? "false").toLowerCase() === "true";
 
 const runAutoCompleteAndAlerts = async ({ now = new Date() } = {}) => {
   if (inFlightLifecycleRun) return inFlightLifecycleRun;
@@ -103,6 +44,7 @@ const runAutoCompleteAndAlerts = async ({ now = new Date() } = {}) => {
       .populate("unit", "unitNumber floor")
       .lean();
 
+    let overdueAlerted = 0;
     let overstayAlerted = 0;
     let noShowAlerted = 0;
     let autoCompleted = 0;
@@ -117,41 +59,52 @@ const runAutoCompleteAndAlerts = async ({ now = new Date() } = {}) => {
 
       const graceDeadlineMs = deadlineMs + graceMs;
 
-      if (booking.status === "checked_in") {
-        // 2a. Overstay alert: checked_in past checkout time in property timezone
-        if (nowMs > deadlineMs && !booking.alerts?.overstayAt) {
-          const claimed = await bookingSchema.findOneAndUpdate(
-            { _id: booking._id, status: "checked_in", "alerts.overstayAt": null },
-            { $set: { "alerts.overstayAt": nowDate } },
-            { returnDocument: "after" },
-          );
-          if (claimed) {
-            const adminEmail = getAdminAlertEmail(booking.property);
-            let delivered = false;
-            if (adminEmail) {
-              try {
-                delivered = await bookingEmails.sendBookingOverstayAlertEmail({
-                  booking: claimed,
-                  unit: booking.unit,
-                  property: booking.property,
-                  adminEmail,
-                });
-              } catch {
-                delivered = false;
-              }
-            }
-            if (!delivered && adminEmail) {
-              await bookingSchema.updateOne(
-                { _id: booking._id, "alerts.overstayAt": nowDate },
-                { $set: { "alerts.overstayAt": null } },
-              );
-            } else {
-              overstayAlerted += 1;
+      // 1. Overdue admin alert: any confirmed or checked_in booking past check-out datetime
+      if (nowMs > deadlineMs && !booking.alerts?.overdueAt) {
+        const alertSet = { "alerts.overdueAt": nowDate };
+        if (booking.status === "checked_in" && !booking.alerts?.overstayAt) {
+          alertSet["alerts.overstayAt"] = nowDate;
+        }
+        const claimed = await bookingSchema.findOneAndUpdate(
+          {
+            _id: booking._id,
+            status: { $in: ["confirmed", "checked_in"] },
+            "alerts.overdueAt": null,
+          },
+          { $set: alertSet },
+          { returnDocument: "after" },
+        );
+        if (claimed) {
+          const adminEmail = getAdminAlertEmail(booking.property);
+          let delivered = false;
+          if (adminEmail) {
+            try {
+              delivered = await bookingEmails.sendBookingOverstayAlertEmail({
+                booking: claimed,
+                unit: booking.unit,
+                property: booking.property,
+                adminEmail,
+              });
+            } catch {
+              delivered = false;
             }
           }
+          if (!delivered && adminEmail) {
+            const rollback = { "alerts.overdueAt": null };
+            if (alertSet["alerts.overstayAt"]) rollback["alerts.overstayAt"] = null;
+            await bookingSchema.updateOne(
+              { _id: booking._id, "alerts.overdueAt": nowDate },
+              { $set: rollback },
+            );
+          } else {
+            overdueAlerted += 1;
+            if (booking.status === "checked_in") overstayAlerted += 1;
+          }
         }
+      }
 
-        // 2b. Auto-complete checked_in bookings past checkout time + grace (never deletes UnitNight rows)
+      if (booking.status === "checked_in") {
+        // 2a. Auto-complete only checked_in bookings after grace period when explicitly enabled
         if (autoComplete && nowMs >= graceDeadlineMs) {
           const completed = await bookingSchema.findOneAndUpdate(
             { _id: booking._id, status: "checked_in" },
@@ -176,7 +129,7 @@ const runAutoCompleteAndAlerts = async ({ now = new Date() } = {}) => {
           }
         }
       } else if (booking.status === "confirmed") {
-        // 2c. No-show alert: confirmed booking never checked in past checkout time + grace (status stays confirmed)
+        // 2b. Optional no-show marker after grace (does not change booking status)
         if (nowMs >= graceDeadlineMs && !booking.alerts?.noShowAt) {
           const claimed = await bookingSchema.findOneAndUpdate(
             { _id: booking._id, status: "confirmed", "alerts.noShowAt": null },
@@ -211,12 +164,13 @@ const runAutoCompleteAndAlerts = async ({ now = new Date() } = {}) => {
       }
     }
 
-    if (autoCompleted > 0 || overstayAlerted > 0 || noShowAlerted > 0) {
+    if (autoCompleted > 0 || overdueAlerted > 0 || overstayAlerted > 0 || noShowAlerted > 0) {
       await invalidateCache("admin", "units", "public");
     }
 
     return {
       examinedCount: candidates.length,
+      overdueAlerted,
       overstayAlerted,
       noShowAlerted,
       autoCompleted,

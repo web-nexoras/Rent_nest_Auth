@@ -18,11 +18,7 @@ const getPublicCategories = asyncHandler(async (req, res) => {
         totalUnits: { $sum: 1 },
         bookableUnits: {
           $sum: {
-            $cond: [
-              { $and: [{ $eq: ["$isBookable", true] }, { $eq: ["$assignedTenant", null] }] },
-              1,
-              0,
-            ],
+            $cond: [{ $eq: ["$isBookable", true] }, 1, 0],
           },
         },
         minNightlyPremium: { $min: "$nightlyPremium" },
