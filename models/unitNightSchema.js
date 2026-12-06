@@ -29,6 +29,11 @@ const unitNightSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    extensionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
     kind: {
       type: String,
       enum: ["booking", "block"],

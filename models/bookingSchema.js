@@ -10,6 +10,76 @@ const statusHistorySchema = new mongoose.Schema(
   { _id: false },
 );
 
+const bookingExtensionSchema = new mongoose.Schema({
+  fromDate: {
+    type: String,
+    required: true,
+    match: /^\d{4}-\d{2}-\d{2}$/,
+  },
+  toDate: {
+    type: String,
+    required: true,
+    match: /^\d{4}-\d{2}-\d{2}$/,
+  },
+  nights: {
+    type: Number,
+    required: true,
+    min: 1,
+  },
+  amountDue: {
+    type: Number,
+    required: true,
+    min: 0,
+  },
+  newTotal: {
+    type: Number,
+    required: true,
+    min: 0,
+  },
+  rateType: {
+    type: String,
+    enum: ["nightly", "weekly", "fortnightly", "monthly"],
+    default: "nightly",
+  },
+  status: {
+    type: String,
+    enum: ["pending_payment", "confirmed", "expired", "cancelled"],
+    default: "pending_payment",
+  },
+  expiresAt: {
+    type: Date,
+    default: null,
+  },
+  createdBy: {
+    type: String,
+    enum: ["guest", "admin"],
+    default: "guest",
+  },
+  paymentId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "BookingPayment",
+    default: null,
+  },
+  paymentMethod: {
+    type: String,
+    trim: true,
+    default: "",
+  },
+  paymentReference: {
+    type: String,
+    trim: true,
+    default: "",
+  },
+  refundDue: {
+    type: Boolean,
+    default: false,
+  },
+  confirmedAt: { type: Date, default: null },
+  expiredAt: { type: Date, default: null },
+  cancelledAt: { type: Date, default: null },
+  createdAt: { type: Date, default: Date.now },
+});
+
 const bookingSchema = new mongoose.Schema(
   {
     property: {
@@ -66,9 +136,9 @@ const bookingSchema = new mongoose.Schema(
     },
     guest: {
       name: { type: String, required: true, trim: true },
-      email: { type: String, required: true, trim: true, lowercase: true },
-      phone: { type: String, required: true, trim: true },
-      country: { type: String, trim: true, default: "Bangladesh" },
+      email: { type: String, trim: true, lowercase: true, default: null },
+      phone: { type: String, trim: true, default: null },
+      country: { type: String, trim: true, default: null },
     },
     adults: {
       type: Number,
@@ -167,11 +237,16 @@ const bookingSchema = new mongoose.Schema(
       type: [statusHistorySchema],
       default: [],
     },
+    extensions: {
+      type: [bookingExtensionSchema],
+      default: [],
+    },
   },
   { timestamps: true },
 );
 
 bookingSchema.index({ status: 1, expiresAt: 1 });
+bookingSchema.index({ "extensions.status": 1, "extensions.expiresAt": 1 });
 bookingSchema.index({ unit: 1, checkIn: 1, checkOut: 1 });
 bookingSchema.index({ unitNumber: 1, checkIn: 1 });
 

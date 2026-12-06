@@ -33,7 +33,7 @@ const healOrphanBookingNights = async () => {
     try {
       const bookingNights = await unitNightSchema
         .find({ kind: "booking" })
-        .select("_id booking")
+        .select("_id booking extensionId")
         .lean();
 
       if (bookingNights.length === 0) {
@@ -47,9 +47,9 @@ const healOrphanBookingNights = async () => {
 
       const bookings =
         bookingIds.length > 0
-          ? await bookingSchema.find({ _id: { $in: bookingIds } }).select("_id status").lean()
+          ? await bookingSchema.find({ _id: { $in: bookingIds } }).select("_id status extensions").lean()
           : [];
-      const statusById = new Map(bookings.map((b) => [String(b._id), b.status]));
+      const bookingById = new Map(bookings.map((b) => [String(b._id), b]));
 
       const orphanIds = [];
       for (const night of bookingNights) {
@@ -57,9 +57,16 @@ const healOrphanBookingNights = async () => {
           orphanIds.push(night._id);
           continue;
         }
-        const bStatus = statusById.get(String(night.booking));
-        if (!bStatus || ORPHAN_STATUSES.has(bStatus)) {
+        const bDoc = bookingById.get(String(night.booking));
+        if (!bDoc || ORPHAN_STATUSES.has(bDoc.status)) {
           orphanIds.push(night._id);
+          continue;
+        }
+        if (night.extensionId && Array.isArray(bDoc.extensions)) {
+          const ext = bDoc.extensions.find((e) => String(e._id) === String(night.extensionId));
+          if (ext && (ext.status === "expired" || ext.status === "cancelled")) {
+            orphanIds.push(night._id);
+          }
         }
       }
 
@@ -162,11 +169,74 @@ const expireStaleBookings = async ({ now = new Date(), onExpire = null } = {}) =
     }
   }
 
+  // Also expire pending stay extensions whose hold elapsed (releasing ONLY their extensionId nights)
+  const extCandidates = await bookingSchema
+    .find({
+      extensions: {
+        $elemMatch: {
+          status: "pending_payment",
+          expiresAt: { $ne: null, $lte: now },
+        },
+      },
+    })
+    .select("_id status extensions")
+    .lean();
+
+  let expiredExtensionsCount = 0;
+  for (const bDoc of extCandidates) {
+    const dueExts = (bDoc.extensions || []).filter(
+      (ext) => ext.status === "pending_payment" && ext.expiresAt && new Date(ext.expiresAt) <= now,
+    );
+    for (const ext of dueExts) {
+      const updated = await bookingSchema.findOneAndUpdate(
+        {
+          _id: bDoc._id,
+          extensions: {
+            $elemMatch: {
+              _id: ext._id,
+              status: "pending_payment",
+              expiresAt: { $lte: now },
+            },
+          },
+        },
+        {
+          $set: {
+            "extensions.$.status": "expired",
+            "extensions.$.expiredAt": now,
+          },
+          $push: {
+            statusHistory: {
+              status: bDoc.status,
+              note: `Stay extension hold expired (${ext.fromDate} -> ${ext.toDate}); extension nights released`,
+              actor: "system",
+              at: now,
+            },
+          },
+        },
+        { returnDocument: "after" },
+      );
+
+      if (updated) {
+        expiredExtensionsCount += 1;
+        await unitNightSchema.deleteMany({
+          booking: bDoc._id,
+          extensionId: ext._id,
+          kind: "booking",
+        });
+      }
+    }
+  }
+
+  if (expiredExtensionsCount > 0) {
+    await invalidateCache("admin", "units", "public");
+  }
+
   await healOrphanBookingNights();
 
   return {
     expiredCount: expiredBookings.length,
     expiredBookingIds: expiredIds,
+    expiredExtensionsCount,
   };
 };
 

@@ -3,7 +3,7 @@ const bookingSchema = require("../../models/bookingSchema");
 const unitNightSchema = require("../../models/unitNightSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
-const { findBookingByIdOrCode } = require("../../helpers/booking/bookingUtils");
+const { findBookingByIdOrCode, cancelPendingBookingExtensions } = require("../../helpers/booking/bookingUtils");
 const { invalidateCache } = require("../../middlewares/redisCache");
 const bookingEmails = require("../../helpers/email/bookingEmails");
 
@@ -51,6 +51,7 @@ const rejectBooking = asyncHandler(async (req, res) => {
     });
   }
 
+  await cancelPendingBookingExtensions({ bookingId: booking._id, actor: req.user?.email || "admin", note: "Booking rejected" });
   await unitNightSchema.deleteMany({ booking: booking._id, kind: "booking" });
   await invalidateCache("admin", "units", "public");
 

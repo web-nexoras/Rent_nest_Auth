@@ -1,5 +1,5 @@
 const { asyncHandler } = require("../../middlewares/asyncHandler");
-const { findBookingByIdOrCode } = require("../../helpers/booking/bookingUtils");
+const { findBookingByIdOrCode, cancelPendingBookingExtensions } = require("../../helpers/booking/bookingUtils");
 const { invalidateCache } = require("../../middlewares/redisCache");
 
 // PATCH /api/v1/admin/bookings/:id/check-out
@@ -27,6 +27,11 @@ const checkOutBooking = asyncHandler(async (req, res) => {
   });
 
   await booking.save();
+  await cancelPendingBookingExtensions({
+    bookingId: booking._id,
+    actor: req.user?.email || "admin",
+    note: "Booking checked out and completed",
+  });
   await invalidateCache("admin", "units", "public");
 
   return res.status(200).json({

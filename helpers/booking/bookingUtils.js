@@ -47,6 +47,23 @@ const buildBookingSnapshotFields = ({ unit, category } = {}) => ({
   categorySlug: category?.slug ? String(category.slug).toLowerCase() : "",
 });
 
+const sanitizeExtensionForGuest = (ext) => ({
+  _id: ext._id,
+  fromDate: ext.fromDate,
+  toDate: ext.toDate,
+  nights: ext.nights,
+  amountDue: ext.amountDue,
+  newTotal: ext.newTotal,
+  rateType: ext.rateType,
+  status: ext.status,
+  expiresAt: ext.expiresAt || null,
+  createdBy: ext.createdBy || "guest",
+  paymentMethod: ext.paymentMethod || undefined,
+  refundDue: Boolean(ext.refundDue),
+  confirmedAt: ext.confirmedAt || null,
+  createdAt: ext.createdAt || null,
+});
+
 const sanitizeBookingForGuest = (booking) => ({
   _id: booking._id,
   code: booking.code,
@@ -76,6 +93,9 @@ const sanitizeBookingForGuest = (booking) => ({
   category: booking.category,
   categoryName: booking.categoryName || booking.category?.name || "",
   categorySlug: booking.categorySlug || booking.category?.slug || "",
+  extensions: Array.isArray(booking.extensions)
+    ? booking.extensions.map(sanitizeExtensionForGuest)
+    : [],
   createdAt: booking.createdAt,
 });
 
@@ -96,6 +116,15 @@ const buildInvoicePayload = async (booking) => {
       .sort({ createdAt: -1 })
       .lean(),
   ]);
+
+  const extensions = Array.isArray(booking.extensions)
+    ? booking.extensions.map(sanitizeExtensionForGuest)
+    : [];
+  const confirmedExtensionsTotal = extensions
+    .filter((ext) => ext.status === "confirmed")
+    .reduce((sum, ext) => sum + Number(ext.amountDue || 0), 0);
+  const currentTotal = Number(booking.pricing?.total || 0);
+  const originalTotal = Math.max(0, currentTotal - confirmedExtensionsTotal);
 
   return {
     invoiceNumber: `INV-${booking.code}`,
@@ -130,6 +159,12 @@ const buildInvoicePayload = async (booking) => {
     unit: booking.unit,
     category: booking.category,
     pricing: booking.pricing,
+    extensions,
+    totals: {
+      originalTotal,
+      extensionsTotal: confirmedExtensionsTotal,
+      grandTotal: originalTotal + confirmedExtensionsTotal,
+    },
     payments,
   };
 };
@@ -288,6 +323,7 @@ const atomicCancelBooking = async ({
   );
 
   if (paidCancelled) {
+    await cancelPendingBookingExtensions({ bookingId, actor, reason: cleanReason || "Booking cancelled" }).catch(() => {});
     return { booking: paidCancelled, wasPaid: true };
   }
 
@@ -319,6 +355,7 @@ const atomicCancelBooking = async ({
   );
 
   if (unpaidCancelled) {
+    await cancelPendingBookingExtensions({ bookingId, actor, note: cleanReason || "Booking cancelled" }).catch(() => {});
     return { booking: unpaidCancelled, wasPaid: false };
   }
 
@@ -351,6 +388,7 @@ const atomicCancelBooking = async ({
   );
 
   if (retryPaid) {
+    await cancelPendingBookingExtensions({ bookingId, actor, note: cleanReason || "Booking cancelled" }).catch(() => {});
     return { booking: retryPaid, wasPaid: true };
   }
 
@@ -358,14 +396,68 @@ const atomicCancelBooking = async ({
   return { booking: null, wasPaid: false, currentStatus: current?.status };
 };
 
+/**
+ * Cancels any pending_payment extensions on a booking and releases ONLY their UnitNight rows.
+ */
+const cancelPendingBookingExtensions = async ({
+  bookingId,
+  actor = "system",
+  note = "Main booking status changed",
+} = {}) => {
+  const doc = await bookingSchema.findById(bookingId).select("extensions").lean();
+  const pendingExtIds = (doc?.extensions || [])
+    .filter((ext) => ext.status === "pending_payment")
+    .map((ext) => ext._id);
+
+  if (pendingExtIds.length === 0) return 0;
+
+  const now = new Date();
+  await bookingSchema.updateOne(
+    { _id: bookingId },
+    {
+      $set: {
+        "extensions.$[ext].status": "cancelled",
+        "extensions.$[ext].cancelledAt": now,
+      },
+    },
+    { arrayFilters: [{ "ext.status": "pending_payment" }] },
+  );
+
+  await unitNightSchema.deleteMany({
+    booking: bookingId,
+    extensionId: { $in: pendingExtIds },
+    kind: "booking",
+  });
+
+  if (note) {
+    await bookingSchema.updateOne(
+      { _id: bookingId },
+      {
+        $push: {
+          statusHistory: {
+            status: "cancelled",
+            note: `Pending stay extension(s) cancelled: ${note}`,
+            actor,
+            at: now,
+          },
+        },
+      },
+    );
+  }
+
+  return pendingExtIds.length;
+};
+
 module.exports = {
   isDuplicateKeyError,
   matchesGuestContact,
   buildBookingSnapshotFields,
+  sanitizeExtensionForGuest,
   sanitizeBookingForGuest,
   findBookingByIdOrCode,
   buildInvoicePayload,
   notifyAdminRefundDue,
   ensureBookingNightsPresent,
   atomicCancelBooking,
+  cancelPendingBookingExtensions,
 };

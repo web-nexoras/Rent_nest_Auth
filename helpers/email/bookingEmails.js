@@ -237,6 +237,106 @@ const sendBookingNoShowAlertEmail = ({ booking, unit, property, adminEmail }) =>
     statusLabel: "Confirmed (No Check-In Recorded)",
   });
 
+const sendBookingExtensionRequestedEmail = async ({
+  booking,
+  extension,
+  unit,
+  property,
+}) => {
+  const unitLabel = unit?.unitNumber || booking.unitNumber || "";
+  const currency = booking.pricing?.currency || property?.currency || "BDT";
+  const bookingUrl = buildBookingEmailUrl(booking.code);
+
+  if (booking.guest?.email) {
+    await mailService.sendNoticeEmail({
+      email: booking.guest.email,
+      subject: `Extension Requested — ${booking.code}`,
+      title: "Stay Extension Pending Payment",
+      message: `Hello ${booking.guest.name}, we are holding Unit ${unitLabel} from ${extension.fromDate} to ${extension.toDate} (${extension.nights} extra night(s)). Complete payment before your hold expires to confirm the extension.`,
+      details: {
+        "Booking Code": booking.code,
+        Unit: unitLabel,
+        "Extended Dates": `${extension.fromDate} -> ${extension.toDate}`,
+        "Extra Nights": String(extension.nights),
+        "Amount Due": formatMoney(extension.amountDue, currency),
+        "New Total": formatMoney(extension.newTotal, currency),
+        "Hold Expires": extension.expiresAt
+          ? new Date(extension.expiresAt).toUTCString()
+          : "N/A",
+      },
+      actionUrl: bookingUrl,
+      actionLabel: "Pay & Confirm Extension",
+    });
+  }
+
+  const adminEmail = getAdminNotifyEmail(property);
+  if (adminEmail) {
+    await mailService.sendNoticeEmail({
+      email: adminEmail,
+      subject: `Extension Requested: ${booking.code} (${unitLabel || "Unit"})`,
+      title: "Guest Requested Stay Extension",
+      message: `${booking.guest.name} requested to extend ${booking.code} (${unitLabel}) to ${extension.toDate}.`,
+      details: {
+        "Booking Code": booking.code,
+        Guest: `${booking.guest.name} (${booking.guest.phone})`,
+        Unit: unitLabel,
+        "Extended Dates": `${extension.fromDate} -> ${extension.toDate}`,
+        "Amount Due": formatMoney(extension.amountDue, currency),
+      },
+    });
+  }
+};
+
+const sendBookingExtensionConfirmedEmail = async ({
+  booking,
+  extension,
+  unit,
+  payment,
+  property,
+}) => {
+  const unitLabel = unit?.unitNumber || booking.unitNumber || "";
+  const currency = booking.pricing?.currency || property?.currency || "BDT";
+  const bookingUrl = buildBookingEmailUrl(booking.code);
+
+  if (booking.guest?.email) {
+    await mailService.sendNoticeEmail({
+      email: booking.guest.email,
+      subject: `Stay Extended & Confirmed — ${booking.code}`,
+      title: "Stay Extension Confirmed",
+      message: `Hello ${booking.guest.name}! Your extension for ${booking.code} (${unitLabel}) has been confirmed. Your updated check-out date is ${booking.checkOut}.`,
+      details: {
+        "Booking Code": booking.code,
+        Unit: unitLabel,
+        "Check-In": booking.checkIn,
+        "Updated Check-Out": booking.checkOut,
+        "Total Nights": String(booking.nights),
+        "Extension Amount": formatMoney(extension?.amountDue ?? payment?.amount ?? 0, currency),
+        "Updated Total": formatMoney(booking.pricing?.total, currency),
+        "Transaction ID": payment?.tranId || extension?.paymentMethod || "Confirmed",
+      },
+      actionUrl: bookingUrl,
+      actionLabel: "View Updated Booking",
+    });
+  }
+
+  const adminEmail = getAdminNotifyEmail(property);
+  if (adminEmail) {
+    await mailService.sendNoticeEmail({
+      email: adminEmail,
+      subject: `Extension Confirmed: ${booking.code} (${unitLabel || "Unit"})`,
+      title: "Stay Extension Confirmed",
+      message: `Booking ${booking.code} (${unitLabel}) has been extended through ${booking.checkOut}.`,
+      details: {
+        "Booking Code": booking.code,
+        Guest: `${booking.guest.name} (${booking.guest.phone})`,
+        Unit: unitLabel,
+        "Updated Check-Out": booking.checkOut,
+        "Updated Total": formatMoney(booking.pricing?.total, currency),
+      },
+    });
+  }
+};
+
 module.exports = {
   sendBookingSubmittedEmails,
   sendBookingApprovedEmail,
@@ -246,4 +346,6 @@ module.exports = {
   sendBookingCancelledOrExpiredEmail,
   sendBookingOverstayAlertEmail,
   sendBookingNoShowAlertEmail,
+  sendBookingExtensionRequestedEmail,
+  sendBookingExtensionConfirmedEmail,
 };

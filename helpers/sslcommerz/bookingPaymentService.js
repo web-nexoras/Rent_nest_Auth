@@ -10,6 +10,7 @@ const {
   notifyAdminRefundDue,
   ensureBookingNightsPresent,
 } = require("../booking/bookingUtils");
+const { confirmBookingExtension } = require("../booking/extensionService");
 const bookingEmails = require("../email/bookingEmails");
 const { signStatusToken } = require("../booking/statusToken");
 const { invalidateCache } = require("../../middlewares/redisCache");
@@ -133,7 +134,7 @@ const processBookingPaymentSuccess = async ({ data = {} }) => {
   const now = new Date();
 
   // Atomically mark BookingPayment as paid only if not already paid or refund_due
-  await bookingPaymentSchema.findOneAndUpdate(
+  const updatedPaymentDoc = await bookingPaymentSchema.findOneAndUpdate(
     { _id: payment._id, status: { $nin: ["paid", "refund_due"] } },
     {
       $set: {
@@ -152,6 +153,37 @@ const processBookingPaymentSuccess = async ({ data = {} }) => {
     },
     { returnDocument: "after" },
   );
+
+  // Branch A: Stay extension payment
+  if (payment.extensionId) {
+    const paymentObj = updatedPaymentDoc || (await bookingPaymentSchema.findById(payment._id));
+    const extResult = await confirmBookingExtension({
+      bookingId: payment.booking,
+      extensionId: payment.extensionId,
+      payment: paymentObj,
+      actor: "sslcommerz",
+      note: `Online extension payment (${payment.tranId})`,
+      allowFromExpired: true,
+    });
+    if (!extResult.ok) {
+      return {
+        ok: false,
+        statusCode: extResult.statusCode || 409,
+        reason: extResult.reason || "Unable to confirm stay extension",
+        payment: paymentObj,
+        booking: extResult.booking,
+      };
+    }
+    const freshPayment = await bookingPaymentSchema.findById(payment._id).lean();
+    return {
+      ok: true,
+      alreadyProcessed: Boolean(extResult.alreadyProcessed),
+      outcome: extResult.outcome,
+      payment: freshPayment,
+      booking: extResult.booking,
+      extension: extResult.extension,
+    };
+  }
 
   // 1. Atomic confirmation for pending/approved bookings (sole winner sends email & pushes history)
   const confirmedBooking = await bookingSchema.findOneAndUpdate(

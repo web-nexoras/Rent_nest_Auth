@@ -12,6 +12,7 @@ const { adminCancelBooking } = require("../../controllers/bookings/adminCancelBo
 const { checkInBooking } = require("../../controllers/bookings/checkInBooking");
 const { checkOutBooking } = require("../../controllers/bookings/checkOutBooking");
 const { markBookingPaid } = require("../../controllers/bookings/markBookingPaid");
+const { adminExtendBooking } = require("../../controllers/bookings/adminExtendBooking");
 const { createAdminBooking } = require("../../controllers/bookings/createAdminBooking");
 const { createMaintenanceBlock } = require("../../controllers/bookings/createMaintenanceBlock");
 const { removeMaintenanceBlock } = require("../../controllers/bookings/removeMaintenanceBlock");
@@ -37,6 +38,8 @@ router.patch("/admin/bookings/:id/cancel", ...requireAdmin, adminCancelBooking);
 router.patch("/admin/bookings/:id/check-in", ...requireAdmin, checkInBooking);
 router.patch("/admin/bookings/:id/check-out", ...requireAdmin, checkOutBooking);
 router.patch("/admin/bookings/:id/mark-paid", ...requireAdmin, markBookingPaid);
+router.post("/admin/bookings/:id/extend", ...requireAdmin, adminExtendBooking);
+router.post("/bookings/:id/extend", ...requireAdmin, adminExtendBooking);
 
 // Maintenance blocks & building calendar
 router.post("/admin/blocks", ...requireAdmin, createMaintenanceBlock);

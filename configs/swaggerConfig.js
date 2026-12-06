@@ -1289,6 +1289,33 @@ const swaggerSpec = {
         responses: { 200: { description: "IPN processed" } },
       },
     },
+    "/public/bookings/{code}/extend/quote": {
+      post: {
+        tags: ["Public Booking"],
+        summary: "Quote stay extension pricing for confirmed/checked_in booking",
+        parameters: [{ name: "code", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Extension quote breakdown with newTotal and amountDue" } },
+      },
+    },
+    "/public/bookings/{code}/extend": {
+      post: {
+        tags: ["Public Booking"],
+        summary: "Request stay extension and hold extra nights for paymentHoldMinutes",
+        parameters: [{ name: "code", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 201: { description: "Pending extension created" }, 409: { description: "Dates conflict or non-extendable status" } },
+      },
+    },
+    "/public/bookings/{code}/extensions/{extensionId}/pay": {
+      post: {
+        tags: ["Booking Payments"],
+        summary: "Initialize SSLCommerz payment session for a pending stay extension",
+        parameters: [
+          { name: "code", in: "path", required: true, schema: { type: "string" } },
+          { name: "extensionId", in: "path", required: true, schema: { type: "string" } },
+        ],
+        responses: { 200: { description: "SSLCommerz gatewayUrl and paymentId" } },
+      },
+    },
     "/payments/booking/fail": {
       post: {
         tags: ["Booking Payments"],
@@ -1460,6 +1487,24 @@ const swaggerSpec = {
         responses: { 200: { description: "Marked paid and confirmed" } },
       },
     },
+    "/admin/bookings/{id}/extend": {
+      post: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Extend a confirmed/checked-in booking (with optional markPaid { method, reference })",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Extension confirmed" }, 201: { description: "Extension pending payment" }, 409: { description: "Conflict" } },
+      },
+    },
+    "/bookings/{id}/extend": {
+      post: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Alias for extending a confirmed/checked-in booking as admin",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Extension confirmed" }, 201: { description: "Extension pending payment" }, 409: { description: "Conflict" } },
+      },
+    },
     "/admin/blocks": {
       post: {
         tags: ["Admin Bookings & Property"],
@@ -1497,6 +1542,41 @@ const swaggerSpec = {
         summary: "Update contact message status/admin note",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
         responses: { 200: { description: "Message updated" } },
+      },
+    },
+    "/guests": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "List aggregated guests with stay stats (adminOnly)",
+        responses: { 200: { description: "Paginated guest list" } },
+      },
+    },
+    "/guests/{key}/history": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Get single guest stay history and admin note",
+        parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Guest summary, note, and bookings" } },
+      },
+    },
+    "/guests/{key}/note": {
+      put: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Create or update admin note for guest key",
+        parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Guest note saved" } },
+      },
+    },
+    "/guests/{key}/anonymize": {
+      post: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "Anonymize final-status bookings for guest (blocked with 409 if active bookings exist)",
+        parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Guest anonymized" }, 409: { description: "Active bookings prevent anonymization" } },
       },
     },
   },

@@ -5,6 +5,8 @@ const bookingSchema = require("../../models/bookingSchema");
 const unitNightSchema = require("../../models/unitNightSchema");
 const bookingPaymentSchema = require("../../models/bookingPaymentSchema");
 const contactMessageSchema = require("../../models/contactMessageSchema");
+const guestNoteSchema = require("../../models/guestNoteSchema");
+const auditLogSchema = require("../../models/auditLogSchema");
 const { deriveSafeMonthlyRate } = require("../../helpers/booking/pricing");
 const { resetSelfHealThrottle } = require("../../helpers/booking/expireBookings");
 const { invalidateCache } = require("../../middlewares/redisCache");
@@ -230,6 +232,8 @@ async function resetTestBookingData() {
     bookingPaymentSchema.deleteMany({}),
     bookingSchema.deleteMany({}),
     contactMessageSchema.deleteMany({}),
+    guestNoteSchema.deleteMany({}),
+    auditLogSchema.deleteMany({}),
   ]);
   await unitSchema.updateMany({ assignedTenant: null }, { $set: { isBookable: true } });
   const result = await seedTestPropertyAndUnits();

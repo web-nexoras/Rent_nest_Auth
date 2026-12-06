@@ -14,6 +14,11 @@ const bookingPaymentSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    extensionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      index: true,
+    },
     tranId: {
       type: String,
       required: true,
