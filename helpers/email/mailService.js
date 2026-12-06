@@ -1,6 +1,63 @@
 const nodemailer = require("nodemailer");
 const { emailTemp, emailText } = require("./emailTemp.js");
 
+const VALID_PROVIDERS = ["resend", "brevo", "smtp"];
+const DEFAULT_PROVIDER_ORDER = "resend,brevo,smtp";
+const FETCH_TIMEOUT_MS = 8000;
+const SMTP_TIMEOUT_MS = 4000;
+
+const warnedUnknownOrders = new Set();
+
+const sanitizeLogReason = (value) => {
+  let msg = String(value || "Unknown error").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  const secrets = [
+    process.env.BREVO_API_KEY,
+    process.env.RESEND_API_KEY,
+    process.env.SMTP_PASS,
+    process.env.EMAIL_PASS,
+  ];
+  for (const secret of secrets) {
+    if (secret && secret.trim()) {
+      msg = msg.split(secret.trim()).join("[REDACTED]");
+    }
+  }
+  return msg.length > 240 ? `${msg.slice(0, 237)}...` : msg;
+};
+
+const parseProviderOrder = (rawOrder, warnOnUnknown = false) => {
+  const source = typeof rawOrder === "string" && rawOrder.trim() ? rawOrder : DEFAULT_PROVIDER_ORDER;
+  const tokens = source
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
+  const providers = [];
+  const unknown = [];
+
+  for (const name of tokens) {
+    if (VALID_PROVIDERS.includes(name)) {
+      if (!providers.includes(name)) providers.push(name);
+    } else if (!unknown.includes(name)) {
+      unknown.push(name);
+    }
+  }
+
+  if (warnOnUnknown && unknown.length > 0) {
+    const warnKey = `${source}=>${unknown.join(",")}`;
+    if (!warnedUnknownOrders.has(warnKey)) {
+      warnedUnknownOrders.add(warnKey);
+      console.warn(
+        `[Rent Nest Email] Ignoring unknown provider(s) in MAIL_PROVIDER_ORDER: ${unknown.join(", ")}`,
+      );
+    }
+  }
+
+  return providers;
+};
+
+// Parse configured MAIL_PROVIDER_ORDER once at startup to surface unknown names immediately
+parseProviderOrder(process.env.MAIL_PROVIDER_ORDER, true);
+
 const getSenderDetails = () => {
   const mailFrom = (process.env.MAIL_FROM || "").trim();
   const formattedSender = mailFrom.match(/^(?:\"([^\"]+)\"|'([^']+)'|([^<]+))\s*<([^>]+)>$/);
@@ -22,6 +79,45 @@ const getSenderDetails = () => {
   return { senderEmail, senderName };
 };
 
+const fetchWithTimeout = async (url, options, providerName) => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort(new Error(`${providerName} request timed out after ${FETCH_TIMEOUT_MS}ms`));
+  }, FETCH_TIMEOUT_MS);
+  if (typeof timeoutId.unref === "function") timeoutId.unref();
+
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === "AbortError" || controller.signal.aborted) {
+      const reason = controller.signal.reason;
+      if (reason instanceof Error) throw reason;
+      throw new Error(`${providerName} request timed out after ${FETCH_TIMEOUT_MS}ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
+
+const extractApiErrorDetail = async (response) => {
+  try {
+    const raw = await response.text();
+    if (!raw) return `HTTP ${response.status}`;
+    if (raw.includes("unauthorised_ips") || raw.includes("unrecognised IP address")) {
+      return `HTTP ${response.status} (unauthorised IP - check Brevo authorised IPs)`;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      return sanitizeLogReason(parsed?.message || parsed?.error || parsed?.code || raw);
+    } catch {
+      return sanitizeLogReason(raw);
+    }
+  } catch {
+    return `HTTP ${response.status}`;
+  }
+};
+
 const sendViaSmtp = async ({ recipient, subject, htmlContent, textContent }) => {
   const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || "").trim();
   const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || "").trim();
@@ -39,9 +135,9 @@ const sendViaSmtp = async ({ recipient, subject, htmlContent, textContent }) => 
       user: smtpUser,
       pass: smtpPass,
     },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 10000,
+    connectionTimeout: SMTP_TIMEOUT_MS,
+    greetingTimeout: SMTP_TIMEOUT_MS,
+    socketTimeout: SMTP_TIMEOUT_MS,
   });
 
   await transporter.sendMail({
@@ -64,25 +160,29 @@ const sendViaResend = async ({ recipient, subject, htmlContent, textContent }) =
   if (!resendApiKey) return false;
   const { senderName, senderEmail } = getSenderDetails();
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${resendApiKey}`,
-      "Content-Type": "application/json",
+  const response = await fetchWithTimeout(
+    "https://api.resend.com/emails",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: `${senderName} <onboarding@resend.dev>`,
+        reply_to: senderEmail || undefined,
+        to: [recipient],
+        subject,
+        text: textContent,
+        html: htmlContent,
+      }),
     },
-    body: JSON.stringify({
-      from: `${senderName} <onboarding@resend.dev>`,
-      reply_to: senderEmail || undefined,
-      to: [recipient],
-      subject,
-      text: textContent,
-      html: htmlContent,
-    }),
-  });
+    "resend",
+  );
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Resend error (${response.status}): ${errorText}`);
+    const detail = await extractApiErrorDetail(response);
+    throw new Error(`Resend error (${response.status}): ${detail}`);
   }
 
   return true;
@@ -93,34 +193,39 @@ const sendViaBrevo = async ({ recipient, subject, htmlContent, textContent }) =>
   const { senderEmail, senderName } = getSenderDetails();
   if (!brevoApiKey || !senderEmail) return false;
 
-  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      "api-key": brevoApiKey,
-      "content-type": "application/json",
+  const response = await fetchWithTimeout(
+    "https://api.brevo.com/v3/smtp/email",
+    {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "api-key": brevoApiKey,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sender: { name: senderName, email: senderEmail },
+        replyTo: { name: senderName, email: senderEmail },
+        to: [{ email: recipient }],
+        subject,
+        textContent,
+        htmlContent,
+      }),
     },
-    body: JSON.stringify({
-      sender: { name: senderName, email: senderEmail },
-      replyTo: { name: senderName, email: senderEmail },
-      to: [{ email: recipient }],
-      subject,
-      textContent,
-      htmlContent,
-    }),
-  });
+    "brevo",
+  );
 
   if (!response.ok) {
-    const responseBody = await response.text();
-    if (responseBody.includes("unauthorised_ips") || responseBody.includes("unrecognised IP address")) {
-      console.error(
-        "[Brevo IP Restriction] Brevo rejected request because IP is not whitelisted. Please disable IP restriction at: https://app.brevo.com/security/authorised_ips"
-      );
-    }
-    throw new Error(`Brevo API error (${response.status}): ${responseBody}`);
+    const detail = await extractApiErrorDetail(response);
+    throw new Error(`Brevo API error (${response.status}): ${detail}`);
   }
 
   return true;
+};
+
+const PROVIDERS = {
+  resend: sendViaResend,
+  brevo: sendViaBrevo,
+  smtp: sendViaSmtp,
 };
 
 const sendEmail = async ({ email, subject, otp, resetLink, title, message, details, actionUrl, actionLabel }) => {
@@ -135,59 +240,35 @@ const sendEmail = async ({ email, subject, otp, resetLink, title, message, detai
     return true;
   }
 
-  let sent = false;
+  const providerOrder = parseProviderOrder(process.env.MAIL_PROVIDER_ORDER, true);
   let lastError = null;
 
-  // 1. Try Resend if configured
-  try {
-    sent = await sendViaResend({ recipient, subject, htmlContent, textContent });
-    if (sent) {
-      console.log(`[Rent Nest Email] Delivered via Resend to ${recipient}`);
-      if (otp) console.log(`[Rent Nest Verification OTP] Code for ${recipient}: ${otp}`);
-      return true;
+  for (const providerName of providerOrder) {
+    const deliver = PROVIDERS[providerName];
+    if (!deliver) continue;
+
+    try {
+      const sent = await deliver({ recipient, subject, htmlContent, textContent });
+      if (sent) {
+        console.log(`[Rent Nest Email] ${providerName}: success (${recipient})`);
+        if (otp && process.env.NODE_ENV !== "production") {
+          console.log(`[Rent Nest Verification OTP] Code for ${recipient}: ${otp}`);
+        }
+        return true;
+      }
+    } catch (err) {
+      lastError = err;
+      console.warn(`[Rent Nest Email] ${providerName}: failed (${sanitizeLogReason(err.message)})`);
     }
-  } catch (resendErr) {
-    console.warn(`[Rent Nest Email] Resend failed: ${resendErr.message}`);
-    lastError = resendErr;
   }
 
-  // 2. Try Gmail / SMTP
-  try {
-    sent = await sendViaSmtp({ recipient, subject, htmlContent, textContent });
-    if (sent) {
-      console.log(`[Rent Nest Email] Delivered via SMTP to ${recipient}`);
-      if (otp) console.log(`[Rent Nest Verification OTP] Code for ${recipient}: ${otp}`);
-      return true;
-    }
-  } catch (smtpErr) {
-    console.warn(`[Rent Nest Email] SMTP send failed: ${smtpErr.message}. Trying Brevo fallback...`);
-    lastError = smtpErr;
-  }
-
-  // 3. Try Brevo as fallback
-  try {
-    sent = await sendViaBrevo({ recipient, subject, htmlContent, textContent });
-    if (sent) {
-      console.log(`[Rent Nest Email] Delivered via Brevo to ${recipient}`);
-      if (otp) console.log(`[Rent Nest Verification OTP] Code for ${recipient}: ${otp}`);
-      return true;
-    }
-  } catch (brevoErr) {
-    console.error(`[Rent Nest Email] Brevo send failed: ${brevoErr.message}`);
-    lastError = brevoErr;
-  }
-
-  if (otp) {
+  if (otp && process.env.NODE_ENV !== "production") {
     console.log(`[Rent Nest Verification OTP fallback log] Code for ${recipient}: ${otp}`);
   }
 
-  if (!sent) {
-    throw new Error(
-      lastError?.message || "Failed to deliver email: check SMTP and Brevo credentials"
-    );
-  }
-
-  return true;
+  throw new Error(
+    sanitizeLogReason(lastError?.message || "Failed to deliver email: no email provider succeeded"),
+  );
 };
 
 const mailSender = async ({ email, subject, otp, resetLink }) => {
@@ -199,7 +280,7 @@ const sendNoticeEmail = async ({ email, subject, title, message, details, action
     await sendEmail({ email, subject, title, message, details, actionUrl, actionLabel });
     return true;
   } catch (err) {
-    console.error("[Rent Nest Notice Email Error]:", err.message);
+    console.error(`[Rent Nest Notice Email Error]: ${sanitizeLogReason(err.message)}`);
     return false;
   }
 };
