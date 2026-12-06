@@ -11,7 +11,11 @@ const { calculateBookingPricing } = require("../../helpers/booking/pricing");
 const { generateBookingCode } = require("../../helpers/booking/bookingCode");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
 const { signStatusToken } = require("../../helpers/booking/statusToken");
-const { isDuplicateKeyError, sanitizeBookingForGuest } = require("../../helpers/booking/bookingUtils");
+const {
+  isDuplicateKeyError,
+  buildBookingSnapshotFields,
+  sanitizeBookingForGuest,
+} = require("../../helpers/booking/bookingUtils");
 const { parseNumber } = require("../../helpers/numbers");
 const { invalidateCache } = require("../../middlewares/redisCache");
 const {
@@ -97,6 +101,11 @@ const createPublicBooking = asyncHandler(async (req, res) => {
     });
   }
 
+  const categoryDateCheck = validateStayDates({ checkIn, checkOut, property, category });
+  if (categoryDateCheck.error) {
+    return res.status(400).json({ success: false, message: categoryDateCheck.error });
+  }
+
   if (totalGuests > category.maxGuests) {
     return res.status(400).json({
       success: false,
@@ -179,10 +188,11 @@ const createPublicBooking = asyncHandler(async (req, res) => {
   const now = new Date();
   const isInstant = property.approvalMode === "instant";
   const initialStatus = isInstant ? "approved" : "pending";
-  const holdHours = isInstant
-    ? Number(property.approvedHoldHours || 12)
-    : Number(property.pendingHoldHours || 24);
-  const expiresAt = new Date(now.getTime() + holdHours * 60 * 60 * 1000);
+  const paymentHoldMinutes = Math.min(1440, Math.max(5, Number(property.paymentHoldMinutes || 30)));
+  const expiresAt = isInstant
+    ? new Date(now.getTime() + paymentHoldMinutes * 60 * 1000)
+    : new Date(now.getTime() + Number(property.pendingHoldHours || 24) * 60 * 60 * 1000);
+  const snapshots = buildBookingSnapshotFields({ unit, category });
 
   let authenticatedUserId = null;
   if (req.cookies?.accTkn && process.env.JWT_SEC) {
@@ -205,6 +215,7 @@ const createPublicBooking = asyncHandler(async (req, res) => {
         code: generateBookingCode(),
         unit: unit._id,
         category: category._id,
+        ...snapshots,
         guest: {
           name: guestName,
           email: guestEmail,
@@ -244,6 +255,7 @@ const createPublicBooking = asyncHandler(async (req, res) => {
   const nightDocs = nightsList.map((date) => ({
     property: unit.property || property._id,
     unit: unit._id,
+    unitNumber: unit.unitNumber || "",
     date,
     booking: booking._id,
     kind: "booking",

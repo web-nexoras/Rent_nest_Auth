@@ -87,6 +87,7 @@ const tryReacquireNightsForExpiredBooking = async (booking) => {
   const nightDocs = missingDates.map((date) => ({
     property: booking.property,
     unit: booking.unit,
+    unitNumber: unit.unitNumber || booking.unitNumber || "",
     date,
     booking: booking._id,
     kind: "booking",

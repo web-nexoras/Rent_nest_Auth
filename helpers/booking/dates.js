@@ -72,7 +72,7 @@ const enumerateInclusiveDates = (from, to) => {
   return dates;
 };
 
-const validateStayDates = ({ checkIn, checkOut, property, allowPast = false }) => {
+const validateStayDates = ({ checkIn, checkOut, property, category = null, allowPast = false }) => {
   if (!isValidDateStr(checkIn) || !isValidDateStr(checkOut)) {
     return { error: "checkIn and checkOut must be valid dates in YYYY-MM-DD format" };
   }
@@ -89,18 +89,20 @@ const validateStayDates = ({ checkIn, checkOut, property, allowPast = false }) =
     return { error: `checkIn cannot be in the past (today in ${timezone} is ${today})` };
   }
 
-  const minNights = Number(property?.minNights || 1);
+  const minNights = Number(category?.minNights ?? property?.minNights ?? 1);
   const maxNights = Number(property?.maxNights || 90);
 
   if (nights < minNights) {
-    return { error: `Minimum stay is ${minNights} night(s)` };
+    return {
+      error: `Minimum stay${category?.name ? ` for ${category.name}` : ""} is ${minNights} night(s)`,
+    };
   }
 
   if (nights > maxNights) {
     return { error: `Maximum stay is ${maxNights} night(s)` };
   }
 
-  return { checkIn: checkIn.trim(), checkOut: checkOut.trim(), nights, today };
+  return { checkIn: checkIn.trim(), checkOut: checkOut.trim(), nights, today, minNights };
 };
 
 module.exports = {

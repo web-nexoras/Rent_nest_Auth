@@ -69,6 +69,12 @@ const propertySchema = new mongoose.Schema(
       min: 1,
       default: 12,
     },
+    paymentHoldMinutes: {
+      type: Number,
+      min: 5,
+      max: 1440,
+      default: 30,
+    },
     minNights: {
       type: Number,
       min: 1,
@@ -84,10 +90,21 @@ const propertySchema = new mongoose.Schema(
       min: 2,
       default: 7,
     },
+    fortnightThresholdNights: {
+      type: Number,
+      min: 3,
+      default: 15,
+    },
     monthlyThresholdNights: {
       type: Number,
       min: 7,
       default: 30,
+    },
+    modules: {
+      longTermRental: {
+        type: Boolean,
+        default: true,
+      },
     },
     cancellationPolicy: {
       type: String,

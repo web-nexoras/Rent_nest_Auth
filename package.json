@@ -9,6 +9,7 @@
     "seed:demo": "node scripts/seedDemo.js",
     "reset:demo": "node scripts/resetDemo.js",
     "clean:data": "node scripts/cleanData.js",
+    "backfill:snapshots": "node scripts/backfillBookingSnapshots.js",
     "test": "node --test tests/"
   },
   "keywords": [

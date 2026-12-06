@@ -40,6 +40,13 @@ const matchesGuestContact = (booking, { email, phone, contact }) => {
   return false;
 };
 
+const buildBookingSnapshotFields = ({ unit, category } = {}) => ({
+  unitNumber: unit?.unitNumber || "",
+  floor: unit?.floor || "",
+  categoryName: category?.name || "",
+  categorySlug: category?.slug ? String(category.slug).toLowerCase() : "",
+});
+
 const sanitizeBookingForGuest = (booking) => ({
   _id: booking._id,
   code: booking.code,
@@ -64,7 +71,11 @@ const sanitizeBookingForGuest = (booking) => ({
   cancelReason: booking.cancelReason || undefined,
   guest: booking.guest,
   unit: booking.unit,
+  unitNumber: booking.unitNumber || booking.unit?.unitNumber || "",
+  floor: booking.floor || booking.unit?.floor || "",
   category: booking.category,
+  categoryName: booking.categoryName || booking.category?.name || "",
+  categorySlug: booking.categorySlug || booking.category?.slug || "",
   createdAt: booking.createdAt,
 });
 
@@ -108,6 +119,10 @@ const buildInvoicePayload = async (booking) => {
       adults: booking.adults,
       children: booking.children,
       rateType: booking.rateType,
+      unitNumber: booking.unitNumber || booking.unit?.unitNumber || "",
+      floor: booking.floor || booking.unit?.floor || "",
+      categoryName: booking.categoryName || booking.category?.name || "",
+      categorySlug: booking.categorySlug || booking.category?.slug || "",
       confirmedAt: booking.confirmedAt,
       createdAt: booking.createdAt,
     },
@@ -163,9 +178,11 @@ const ensureBookingNightsPresent = async ({ booking, paymentId = null, tranId = 
   let conflict = !unit || !unit.isBookable || Boolean(unit.assignedTenant) || expectedDates.length !== booking.nights;
 
   if (!conflict && missingDates.length > 0) {
+    const unitNumber = unit?.unitNumber || booking.unitNumber || "";
     const missingDocs = missingDates.map((date) => ({
       property: booking.property,
       unit: booking.unit,
+      unitNumber,
       date,
       booking: booking._id,
       kind: "booking",
@@ -344,6 +361,7 @@ const atomicCancelBooking = async ({
 module.exports = {
   isDuplicateKeyError,
   matchesGuestContact,
+  buildBookingSnapshotFields,
   sanitizeBookingForGuest,
   findBookingByIdOrCode,
   buildInvoicePayload,

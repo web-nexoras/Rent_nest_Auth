@@ -27,6 +27,8 @@ const getPublicCategoryBySlug = asyncHandler(async (req, res) => {
     success: true,
     category: {
       ...category,
+      fortnightDiscountPercent: category.fortnightDiscountPercent ?? 0,
+      minNights: category.minNights ?? null,
       bookableUnits: units.length,
       units: units.map((u) => ({
         ...u,

@@ -58,10 +58,16 @@ const getAvailableUnits = async ({
     maxGuests: { $gte: guests },
   });
 
-  const activeCategories = await categorySchema
+  const activeCategoriesRaw = await categorySchema
     .find(categoryQuery)
     .select("-tier")
     .lean();
+
+  const propertyMinNights = Number(property?.minNights || 1);
+  const activeCategories = activeCategoriesRaw.filter((c) => {
+    const effectiveMinNights = Number(c.minNights ?? propertyMinNights);
+    return nights.length >= effectiveMinNights;
+  });
 
   if (activeCategories.length === 0) {
     return { units: [], categories: [], nightsCount: nights.length };
@@ -145,7 +151,7 @@ const getUnitStatuses = async ({
   const categoryQuery = buildCategoryFilterQuery(categoryFilter);
   const activeCategories = await categorySchema
     .find(categoryQuery)
-    .select("name slug maxGuests nightlyRate weeklyDiscountPercent monthlyRate")
+    .select("name slug maxGuests minNights nightlyRate weeklyDiscountPercent fortnightDiscountPercent monthlyRate")
     .lean();
 
   if (activeCategories.length === 0) {
@@ -227,6 +233,7 @@ const getUnitStatuses = async ({
 
     let status = "available";
     let reason = null;
+    const effectiveMinNights = Number(category.minNights ?? property?.minNights ?? 1);
 
     // Priority: unavailable > booked > held > available
     if (!unit.isBookable) {
@@ -241,6 +248,9 @@ const getUnitStatuses = async ({
     } else if (category.maxGuests < guests) {
       status = "unavailable";
       reason = "capacity";
+    } else if (effectiveMinNights > nights.length) {
+      status = "unavailable";
+      reason = "min_stay";
     } else if (hasBooked) {
       status = "booked";
     } else if (hasHeld) {
@@ -270,7 +280,9 @@ const getUnitStatuses = async ({
         _id: category._id,
         slug: category.slug,
         name: category.name,
+        minNights: category.minNights ?? null,
       },
+      minNights: effectiveMinNights,
       maxGuests: category.maxGuests,
       status,
       ...(reason ? { reason } : {}),

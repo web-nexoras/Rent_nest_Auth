@@ -1,9 +1,11 @@
 const mongoose = require("mongoose");
 const categorySchema = require("../../models/categorySchema");
+const propertySchema = require("../../models/propertySchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
-const { ensureDefaultProperty } = require("../../helpers/units/seedService");
+const { getOrInitProperty } = require("../../helpers/property/propertyService");
 const { uploadCloudinary } = require("../../helpers/cloudinary/cloudinaryUtils");
 const { parseNumber } = require("../../helpers/numbers");
+const { assertPricingMonotonic } = require("../../helpers/booking/pricing");
 const { toSlug, parseStringArray, parseBoolean } = require("../../helpers/categories/categoryUtils");
 
 // Admin: create category + images
@@ -23,7 +25,9 @@ const createCategory = asyncHandler(async (req, res) => {
     bedType,
     nightlyRate,
     weeklyDiscountPercent,
+    fortnightDiscountPercent,
     monthlyRate,
+    minNights,
     isActive,
   } = req.body || {};
 
@@ -49,15 +53,19 @@ const createCategory = asyncHandler(async (req, res) => {
     return res.status(409).json({ success: false, message: "Category slug already exists" });
   }
 
-  let propertyId = property;
-  if (propertyId) {
-    if (!mongoose.isValidObjectId(propertyId)) {
+  let propertyDoc = null;
+  if (property) {
+    if (!mongoose.isValidObjectId(property)) {
       return res.status(400).json({ success: false, message: "Invalid property ID" });
     }
+    propertyDoc = await propertySchema.findById(property).lean();
+    if (!propertyDoc) {
+      return res.status(404).json({ success: false, message: "Property not found" });
+    }
   } else {
-    const defaultProp = await ensureDefaultProperty();
-    propertyId = defaultProp._id;
+    propertyDoc = await getOrInitProperty();
   }
+  const propertyId = propertyDoc._id;
 
   const requiredNums = [
     ["sizeSqft", sizeSqft, { required: true, min: 0 }],
@@ -67,6 +75,7 @@ const createCategory = asyncHandler(async (req, res) => {
     ["monthlyRate", monthlyRate, { required: true, min: 0 }],
     ["bathrooms", bathrooms, { min: 1, integer: true }],
     ["weeklyDiscountPercent", weeklyDiscountPercent, { min: 0, max: 100 }],
+    ["fortnightDiscountPercent", fortnightDiscountPercent, { min: 0, max: 90 }],
   ];
 
   const parsedNums = {};
@@ -76,6 +85,30 @@ const createCategory = asyncHandler(async (req, res) => {
       return res.status(400).json({ success: false, message: resNum.error });
     }
     parsedNums[key] = resNum.value;
+  }
+
+  let resolvedMinNights = null;
+  if (minNights !== undefined && minNights !== null && minNights !== "") {
+    const parsedMinNights = parseNumber(minNights, "minNights", { min: 1, integer: true });
+    if (parsedMinNights.error) {
+      return res.status(400).json({ success: false, message: parsedMinNights.error });
+    }
+    resolvedMinNights = parsedMinNights.value;
+  }
+
+  const candidateCategory = {
+    name: cleanName,
+    slug: cleanSlug,
+    nightlyRate: parsedNums.nightlyRate,
+    weeklyDiscountPercent: parsedNums.weeklyDiscountPercent ?? 10,
+    fortnightDiscountPercent: parsedNums.fortnightDiscountPercent ?? 0,
+    monthlyRate: parsedNums.monthlyRate,
+  };
+
+  try {
+    assertPricingMonotonic(candidateCategory, propertyDoc);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ success: false, message: err.message });
   }
 
   const imageUrls = parseStringArray(bodyImages) || [];
@@ -106,7 +139,9 @@ const createCategory = asyncHandler(async (req, res) => {
     bedType: typeof bedType === "string" && bedType.trim() ? bedType.trim() : "Queen Bed",
     nightlyRate: parsedNums.nightlyRate,
     weeklyDiscountPercent: parsedNums.weeklyDiscountPercent ?? 10,
+    fortnightDiscountPercent: parsedNums.fortnightDiscountPercent ?? 0,
     monthlyRate: parsedNums.monthlyRate,
+    minNights: resolvedMinNights,
     isActive: activeFlag !== undefined ? activeFlag : true,
   });
 

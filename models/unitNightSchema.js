@@ -13,6 +13,11 @@ const unitNightSchema = new mongoose.Schema(
       ref: "Unit",
       required: true,
     },
+    unitNumber: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     date: {
       type: String,
       required: true,

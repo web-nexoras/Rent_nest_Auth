@@ -66,6 +66,7 @@ const createMaintenanceBlock = asyncHandler(async (req, res) => {
   const blockDocs = targetDates.map((date) => ({
     property: unit.property || property._id,
     unit: unit._id,
+    unitNumber: unit.unitNumber || "",
     date,
     booking: null,
     kind: "block",

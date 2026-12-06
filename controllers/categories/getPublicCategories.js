@@ -36,6 +36,8 @@ const getPublicCategories = asyncHandler(async (req, res) => {
     const stat = statsMap.get(String(cat._id));
     return {
       ...cat,
+      fortnightDiscountPercent: cat.fortnightDiscountPercent ?? 0,
+      minNights: cat.minNights ?? null,
       totalUnits: stat?.totalUnits || 0,
       bookableUnits: stat?.bookableUnits || 0,
       startingNightlyRate: cat.nightlyRate + (stat?.minNightlyPremium || 0),

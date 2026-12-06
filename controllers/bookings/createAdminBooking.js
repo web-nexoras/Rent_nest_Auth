@@ -11,7 +11,10 @@ const { validateStayDates, enumerateNights } = require("../../helpers/booking/da
 const { calculateBookingPricing } = require("../../helpers/booking/pricing");
 const { generateBookingCode } = require("../../helpers/booking/bookingCode");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
-const { isDuplicateKeyError } = require("../../helpers/booking/bookingUtils");
+const {
+  isDuplicateKeyError,
+  buildBookingSnapshotFields,
+} = require("../../helpers/booking/bookingUtils");
 const { parseNumber } = require("../../helpers/numbers");
 const { invalidateCache } = require("../../middlewares/redisCache");
 const {
@@ -80,6 +83,10 @@ const createAdminBooking = asyncHandler(async (req, res) => {
   if (!category) {
     return res.status(400).json({ success: false, message: "Unit has no assigned category" });
   }
+  const categoryDateCheck = validateStayDates({ checkIn, checkOut, property, category });
+  if (categoryDateCheck.error) {
+    return res.status(400).json({ success: false, message: categoryDateCheck.error });
+  }
   if (totalGuests > category.maxGuests) {
     return res.status(400).json({
       success: false,
@@ -104,11 +111,14 @@ const createAdminBooking = asyncHandler(async (req, res) => {
     ? null
     : new Date(now.getTime() + Number(property.approvedHoldHours || 12) * 60 * 60 * 1000);
 
+  const snapshots = buildBookingSnapshotFields({ unit, category });
+
   const booking = await bookingSchema.create({
     property: unit.property || property._id,
     code: generateBookingCode(),
     unit: unit._id,
     category: category._id,
+    ...snapshots,
     guest: {
       name: guestName,
       email: guestEmail,
@@ -143,6 +153,7 @@ const createAdminBooking = asyncHandler(async (req, res) => {
   const nightDocs = nightsList.map((date) => ({
     property: unit.property || property._id,
     unit: unit._id,
+    unitNumber: unit.unitNumber || "",
     date,
     booking: booking._id,
     kind: "booking",

@@ -184,6 +184,59 @@ const sendBookingCancelledOrExpiredEmail = async ({ booking, unit, kind = "cance
   });
 };
 
+const sendAdminBookingAlertEmail = async ({
+  booking,
+  unit,
+  property,
+  adminEmail,
+  subject,
+  title,
+  message,
+  statusLabel,
+}) => {
+  const recipient = (adminEmail || getAdminNotifyEmail(property)).trim();
+  if (!recipient) return false;
+  return mailService.sendNoticeEmail({
+    email: recipient,
+    subject,
+    title,
+    message,
+    details: {
+      "Booking Code": booking.code,
+      Unit: unit?.unitNumber || booking.unitNumber || "",
+      Guest: `${booking.guest?.name || "Guest"} (${booking.guest?.phone || booking.guest?.email || "N/A"})`,
+      "Check-In": booking.checkIn,
+      "Check-Out": booking.checkOut,
+      "Check-Out Time": property?.checkOutTime || "11:00",
+      Status: statusLabel,
+    },
+  });
+};
+
+const sendBookingOverstayAlertEmail = ({ booking, unit, property, adminEmail }) =>
+  sendAdminBookingAlertEmail({
+    booking,
+    unit,
+    property,
+    adminEmail,
+    subject: `Overstay Alert: ${booking.code} (${unit?.unitNumber || booking.unitNumber || "Unit"})`,
+    title: "Guest Overstay Alert",
+    message: `Booking ${booking.code} is still checked in past its scheduled check-out (${booking.checkOut} ${property?.checkOutTime || "11:00"}).`,
+    statusLabel: "Checked In (Past Check-Out)",
+  });
+
+const sendBookingNoShowAlertEmail = ({ booking, unit, property, adminEmail }) =>
+  sendAdminBookingAlertEmail({
+    booking,
+    unit,
+    property,
+    adminEmail,
+    subject: `No-Show Alert: ${booking.code} (${unit?.unitNumber || booking.unitNumber || "Unit"})`,
+    title: "Confirmed Booking No-Show Alert",
+    message: `Booking ${booking.code} remained confirmed without check-in past check-out time and grace period.`,
+    statusLabel: "Confirmed (No Check-In Recorded)",
+  });
+
 module.exports = {
   sendBookingSubmittedEmails,
   sendBookingApprovedEmail,
@@ -191,4 +244,6 @@ module.exports = {
   sendBookingPaymentReceiptEmail,
   sendBookingCheckOutReminderEmail,
   sendBookingCancelledOrExpiredEmail,
+  sendBookingOverstayAlertEmail,
+  sendBookingNoShowAlertEmail,
 };

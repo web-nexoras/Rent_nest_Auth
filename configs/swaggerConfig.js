@@ -1182,7 +1182,7 @@ const swaggerSpec = {
     "/public/quote": {
       post: {
         tags: ["Public Booking"],
-        summary: "Calculate server-side pricing quote (nightly, weekly 7+, monthly 30+)",
+        summary: "Calculate server-side pricing quote (nightly, weekly 7+, fortnightly 15+, monthly 30+)",
         requestBody: {
           required: true,
           content: {

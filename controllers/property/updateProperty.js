@@ -1,6 +1,12 @@
+const categorySchema = require("../../models/categorySchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
-const { getOrInitProperty } = require("../../helpers/property/propertyService");
+const {
+  getOrInitProperty,
+  invalidateLongTermRentalCache,
+} = require("../../helpers/property/propertyService");
 const { parseNumber } = require("../../helpers/numbers");
+const { assertPricingMonotonic } = require("../../helpers/booking/pricing");
+const { invalidateCache } = require("../../middlewares/redisCache");
 
 const updateProperty = asyncHandler(async (req, res) => {
   const property = await getOrInitProperty();
@@ -16,10 +22,13 @@ const updateProperty = asyncHandler(async (req, res) => {
     approvalMode,
     pendingHoldHours,
     approvedHoldHours,
+    paymentHoldMinutes,
     minNights,
     maxNights,
     weeklyThresholdNights,
+    fortnightThresholdNights,
     monthlyThresholdNights,
+    modules,
     cancellationPolicy,
     contact,
   } = req.body || {};
@@ -52,9 +61,11 @@ const updateProperty = asyncHandler(async (req, res) => {
     ["cleaningFee", cleaningFee, { min: 0 }],
     ["pendingHoldHours", pendingHoldHours, { min: 1, integer: true }],
     ["approvedHoldHours", approvedHoldHours, { min: 1, integer: true }],
+    ["paymentHoldMinutes", paymentHoldMinutes, { min: 5, max: 1440, integer: true }],
     ["minNights", minNights, { min: 1, integer: true }],
     ["maxNights", maxNights, { min: 1, integer: true }],
     ["weeklyThresholdNights", weeklyThresholdNights, { min: 2, integer: true }],
+    ["fortnightThresholdNights", fortnightThresholdNights, { min: 3, integer: true }],
     ["monthlyThresholdNights", monthlyThresholdNights, { min: 7, integer: true }],
   ];
 
@@ -74,6 +85,45 @@ const updateProperty = asyncHandler(async (req, res) => {
     });
   }
 
+  const wThresh = Number(property.weeklyThresholdNights ?? 7);
+  const fThresh = Number(property.fortnightThresholdNights ?? 15);
+  const mThresh = Number(property.monthlyThresholdNights ?? 30);
+  if (!(wThresh < fThresh && fThresh < mThresh)) {
+    return res.status(400).json({
+      success: false,
+      message:
+        "Threshold nights must satisfy weeklyThresholdNights < fortnightThresholdNights < monthlyThresholdNights",
+    });
+  }
+
+  if (modules !== undefined) {
+    if (!modules || typeof modules !== "object" || Array.isArray(modules)) {
+      return res.status(400).json({ success: false, message: "modules must be an object" });
+    }
+    if (modules.longTermRental !== undefined) {
+      if (typeof modules.longTermRental !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: "modules.longTermRental must be a boolean",
+        });
+      }
+      property.modules = {
+        ...(property.modules?.toObject ? property.modules.toObject() : property.modules),
+        longTermRental: modules.longTermRental,
+      };
+    }
+  }
+
+  // Ensure every existing category stays monotonic under the candidate property thresholds and fees
+  const categories = await categorySchema.find({}).lean();
+  for (const cat of categories) {
+    try {
+      assertPricingMonotonic(cat, property);
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ success: false, message: err.message });
+    }
+  }
+
   if (contact && typeof contact === "object") {
     property.contact = {
       ...(property.contact?.toObject ? property.contact.toObject() : property.contact),
@@ -87,6 +137,8 @@ const updateProperty = asyncHandler(async (req, res) => {
   }
 
   await property.save();
+  invalidateLongTermRentalCache();
+  await invalidateCache("admin", "public");
 
   return res.status(200).json({
     success: true,

@@ -67,6 +67,11 @@ const getBookingQuote = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: "Active category not found" });
   }
 
+  const categoryDateCheck = validateStayDates({ checkIn, checkOut, property, category });
+  if (categoryDateCheck.error) {
+    return res.status(400).json({ success: false, message: categoryDateCheck.error });
+  }
+
   if (totalGuests > category.maxGuests) {
     return res.status(400).json({
       success: false,
@@ -95,6 +100,7 @@ const getBookingQuote = asyncHandler(async (req, res) => {
         name: category.name,
         slug: category.slug,
         maxGuests: category.maxGuests,
+        minNights: category.minNights ?? property.minNights ?? 1,
       },
       unit: unit
         ? {

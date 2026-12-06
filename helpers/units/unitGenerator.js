@@ -1,3 +1,5 @@
+const { deriveSafeMonthlyRate } = require("../booking/pricing");
+
 // 48-unit building blueprint across Floors A-L (4 apartment tiers per floor)
 const FLOORS = [
   { letter: "A", level: 1 },
@@ -27,10 +29,15 @@ const DEFAULT_PROPERTY_DATA = {
   approvalMode: "instant",
   pendingHoldHours: 24,
   approvedHoldHours: 12,
+  paymentHoldMinutes: 30,
   minNights: 1,
   maxNights: 90,
   weeklyThresholdNights: 7,
+  fortnightThresholdNights: 15,
   monthlyThresholdNights: 30,
+  modules: {
+    longTermRental: true,
+  },
   cancellationPolicy:
     "Free cancellation before payment confirmation. Confirmed bookings cancelled later are subject to property review for refund.",
   contact: {
@@ -56,7 +63,13 @@ const UNIT_TIERS = [
     bedType: "2 King + 1 Queen",
     baseRent: 28000,
     nightlyRate: 2500,
-    weeklyDiscountPercent: 10,
+    weeklyDiscountPercent: 7,
+    fortnightDiscountPercent: 10,
+    monthlyRate: deriveSafeMonthlyRate(
+      { nightlyRate: 2500, weeklyDiscountPercent: 7, fortnightDiscountPercent: 10 },
+      DEFAULT_PROPERTY_DATA,
+    ),
+    minNights: null,
     view: "South Panoramic View",
     amenities: [
       "High-Speed Wi-Fi",
@@ -82,7 +95,13 @@ const UNIT_TIERS = [
     bedType: "1 King + 2 Queen",
     baseRent: 22000,
     nightlyRate: 2000,
-    weeklyDiscountPercent: 10,
+    weeklyDiscountPercent: 7,
+    fortnightDiscountPercent: 10,
+    monthlyRate: deriveSafeMonthlyRate(
+      { nightlyRate: 2000, weeklyDiscountPercent: 7, fortnightDiscountPercent: 10 },
+      DEFAULT_PROPERTY_DATA,
+    ),
+    minNights: null,
     view: "Garden & City View",
     amenities: [
       "High-Speed Wi-Fi",
@@ -107,7 +126,13 @@ const UNIT_TIERS = [
     bedType: "1 King + 1 Double",
     baseRent: 16500,
     nightlyRate: 1500,
-    weeklyDiscountPercent: 10,
+    weeklyDiscountPercent: 7,
+    fortnightDiscountPercent: 10,
+    monthlyRate: deriveSafeMonthlyRate(
+      { nightlyRate: 1500, weeklyDiscountPercent: 7, fortnightDiscountPercent: 10 },
+      DEFAULT_PROPERTY_DATA,
+    ),
+    minNights: null,
     view: "Courtyard View",
     amenities: [
       "High-Speed Fiber Wi-Fi",
@@ -131,7 +156,13 @@ const UNIT_TIERS = [
     bedType: "1 Queen + 1 Single",
     baseRent: 12500,
     nightlyRate: 1200,
-    weeklyDiscountPercent: 8,
+    weeklyDiscountPercent: 7,
+    fortnightDiscountPercent: 10,
+    monthlyRate: deriveSafeMonthlyRate(
+      { nightlyRate: 1200, weeklyDiscountPercent: 7, fortnightDiscountPercent: 10 },
+      DEFAULT_PROPERTY_DATA,
+    ),
+    minNights: null,
     view: "City View",
     amenities: [
       "High-Speed Wi-Fi",

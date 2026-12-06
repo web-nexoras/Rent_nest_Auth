@@ -37,11 +37,32 @@ const bookingSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    unitNumber: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    floor: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     category: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Category",
       required: true,
       index: true,
+    },
+    categoryName: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    categorySlug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: "",
     },
     guest: {
       name: { type: String, required: true, trim: true },
@@ -76,7 +97,7 @@ const bookingSchema = new mongoose.Schema(
     },
     rateType: {
       type: String,
-      enum: ["nightly", "weekly", "monthly"],
+      enum: ["nightly", "weekly", "fortnightly", "monthly"],
       required: true,
     },
     pricing: {
@@ -85,10 +106,11 @@ const bookingSchema = new mongoose.Schema(
       nightlyPremium: { type: Number, default: 0, min: 0 },
       effectiveNightlyRate: { type: Number, required: true, min: 0 },
       nights: { type: Number, required: true, min: 1 },
-      rateType: { type: String, enum: ["nightly", "weekly", "monthly"], required: true },
+      rateType: { type: String, enum: ["nightly", "weekly", "fortnightly", "monthly"], required: true },
       baseSubtotal: { type: Number, required: true, min: 0 },
       discountAmount: { type: Number, default: 0, min: 0 },
       weeklyDiscountPercent: { type: Number, default: 0, min: 0 },
+      fortnightDiscountPercent: { type: Number, default: 0, min: 0 },
       subtotal: { type: Number, required: true, min: 0 },
       cleaningFee: { type: Number, default: 0, min: 0 },
       serviceChargePercent: { type: Number, default: 0, min: 0 },
@@ -126,6 +148,10 @@ const bookingSchema = new mongoose.Schema(
     completedAt: { type: Date, default: null },
     checkOutReminderSentAt: { type: Date, default: null, select: false },
     checkOutReminderClaimedAt: { type: Date, default: null, select: false },
+    alerts: {
+      overstayAt: { type: Date, default: null },
+      noShowAt: { type: Date, default: null },
+    },
     rejectedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     expiredAt: { type: Date, default: null },
@@ -147,5 +173,6 @@ const bookingSchema = new mongoose.Schema(
 
 bookingSchema.index({ status: 1, expiresAt: 1 });
 bookingSchema.index({ unit: 1, checkIn: 1, checkOut: 1 });
+bookingSchema.index({ unitNumber: 1, checkIn: 1 });
 
 module.exports = mongoose.model("Booking", bookingSchema);

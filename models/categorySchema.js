@@ -79,10 +79,21 @@ const categorySchema = new mongoose.Schema(
       max: 100,
       default: 10,
     },
+    fortnightDiscountPercent: {
+      type: Number,
+      min: 0,
+      max: 90,
+      default: 0,
+    },
     monthlyRate: {
       type: Number,
       min: 0,
       required: [true, "Monthly rate is required"],
+    },
+    minNights: {
+      type: Number,
+      min: 1,
+      default: null,
     },
     isActive: {
       type: Boolean,
