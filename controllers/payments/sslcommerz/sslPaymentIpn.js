@@ -15,7 +15,13 @@ const sslPaymentIpn = asyncHandler(async (req, res) => {
     if (!payment) {
       return res.status(404).json({ success: false, message: "Payment record not found" });
     }
-    if (payment.status === "pending") {
+    const tranId = String(data.tran_id || data.transactionId || "").trim();
+    if (
+      payment.status === "pending" &&
+      payment.paymentMethod === "SSLCommerz" &&
+      tranId &&
+      payment.transactionId === tranId
+    ) {
       payment.status = "rejected";
       await payment.save();
       await invalidateCache("admin", "units", "payments", "tenant");

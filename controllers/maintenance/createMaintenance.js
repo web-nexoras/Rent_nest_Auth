@@ -11,7 +11,7 @@ const {
 const CATEGORIES = ["plumbing", "electrical", "gas", "other"];
 
 const createMaintenance = asyncHandler(async (req, res) => {
-  const { category, description } = req.body;
+  const { category, description } = req.body || {};
   const images = req.files;
 
   if (!CATEGORIES.includes(category)) {
@@ -21,7 +21,7 @@ const createMaintenance = asyncHandler(async (req, res) => {
     });
   }
 
-  if (!description || !description.trim()) {
+  if (typeof description !== "string" || !description.trim()) {
     return res.status(400).json({
       success: false,
       message: "Description is required",

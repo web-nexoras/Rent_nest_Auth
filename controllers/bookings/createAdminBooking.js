@@ -39,6 +39,10 @@ const createAdminBooking = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: "Valid unitId is required" });
   }
 
+  if (!guest || typeof guest !== "object" || Array.isArray(guest)) {
+    return res.status(400).json({ success: false, message: "Guest details object is required" });
+  }
+
   const guestName = typeof guest.name === "string" ? guest.name.trim() : "";
   const guestEmail = typeof guest.email === "string" ? guest.email.trim().toLowerCase() : "";
   const guestPhone = typeof guest.phone === "string" ? guest.phone.trim() : "";

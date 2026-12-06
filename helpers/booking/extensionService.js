@@ -337,9 +337,10 @@ const confirmBookingExtension = async ({
   const recomputed = category
     ? calculateBookingPricing({ category, unit, property, nights: newNights })
     : { ...booking.pricing.toObject?.() || booking.pricing, nights: newNights, total: ext.newTotal };
+  // Always honor the quoted extension total (ext.newTotal) so post-quote category price edits cannot inflate invoice totals or credit unpaid money
   const newPricing = {
     ...recomputed,
-    total: Math.max(Number(recomputed.total || 0), Number(ext.newTotal || 0)),
+    total: Number(ext.newTotal || 0),
   };
 
   const oldCheckOut = booking.checkOut;

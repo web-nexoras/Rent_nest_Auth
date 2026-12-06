@@ -88,15 +88,17 @@ const updateTenantByAdmin = asyncHandler(async (req, res) => {
   }
 
   if (phone !== undefined) {
-    if (!isValidPhone(String(phone))) {
+    if (typeof phone !== "string" || !isValidPhone(phone)) {
       return res.status(400).json({
         success: false,
         message: "Please provide a valid phone number",
       });
     }
-    const normalizedPhone = normalizePhone(phone);
+    const rawPhone = phone.trim();
+    const normalizedPhone = normalizePhone(rawPhone);
+    const localPhone = normalizedPhone.replace(/^\+88/, "");
     const duplicate = await authSchema.findOne({
-      phone: normalizedPhone,
+      phone: { $in: [rawPhone, normalizedPhone, localPhone] },
       _id: { $ne: tenant._id },
     });
     if (duplicate) {

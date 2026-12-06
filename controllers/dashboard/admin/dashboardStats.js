@@ -131,10 +131,7 @@ const getAdminDashboardStats = asyncHandler(async (req, res) => {
   );
 
   const ensureBucket = (month) => {
-    if (!monthBuckets.has(month)) {
-      monthBuckets.set(month, { month, collected: 0, pending: 0, total: 0, count: 0 });
-    }
-    return monthBuckets.get(month);
+    return monthBuckets.get(month) || null;
   };
 
   for (const row of rentCollectedRows) {
@@ -184,7 +181,7 @@ const getAdminDashboardStats = asyncHandler(async (req, res) => {
       const tenantId = String(u.assignedTenant);
       const rentAmount = Number(u.rentAmount || 0);
       if (!rentAmount) continue;
-      const startMonth = u.assignedMonth;
+      const startMonth = u.assignedMonth < currentMonth ? currentMonth : u.assignedMonth;
       for (const month of monthsBetween(startMonth, windowEnd)) {
         if (!paidKey.has(`${tenantId}:${month}`)) {
           const bucket = ensureBucket(month);

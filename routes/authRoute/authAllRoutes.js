@@ -13,6 +13,7 @@ const { refreshToken } = require("../../controllers/auth/refreshToken");
 const { getProfile } = require("../../controllers/auth/getProfile");
 const { updateProfile } = require("../../controllers/auth/updateProfile");
 const { authMiddleware } = require("../../middlewares/authMiddleware");
+const { checkActive } = require("../../middlewares/checkActive");
 const { clearCacheOnSuccess } = require("../../middlewares/redisCache");
 
 const clearAuthCache = clearCacheOnSuccess(
@@ -31,10 +32,11 @@ router.patch("/reset-password/:token", authLimiter, resetPassword);
 router.post("/refresh-token", refreshToken);
 router.post("/log-out", authMiddleware, logOut);
 
-router.get("/get-profile", authMiddleware, getProfile);
+router.get("/get-profile", authMiddleware, checkActive, getProfile);
 router.put(
   "/update-profile",
   authMiddleware,
+  checkActive,
   clearAuthCache,
   imageUpload.single("profileImage"),
   updateProfile,

@@ -87,9 +87,9 @@ if (require.main === module) {
       process.exit(1);
     }
 
-    const uri = process.env.MONGO_URL || process.env.MONGODB_URI;
+    const uri = process.env.DB_URL || process.env.MONGO_URL || process.env.MONGODB_URI;
     if (!uri) {
-      console.error("MONGO_URL / MONGODB_URI is not configured");
+      console.error("DB_URL / MONGO_URL / MONGODB_URI is not configured");
       process.exit(1);
     }
 

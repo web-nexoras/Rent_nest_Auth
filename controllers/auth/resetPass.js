@@ -4,7 +4,7 @@ const { hashToken } = require("../../helpers/auth/authUtils");
 
 const resetPassword = asyncHandler(async (req, res) => {
   const { token } = req.params;
-  const { password } = req.body;
+  const { password } = req.body || {};
 
   if (!token) {
     return res.status(400).json({
@@ -13,7 +13,7 @@ const resetPassword = asyncHandler(async (req, res) => {
     });
   }
 
-  if (!password) {
+  if (typeof password !== "string" || !password) {
     return res.status(400).json({
       success: false,
       message: "New password is required",

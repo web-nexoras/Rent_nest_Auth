@@ -24,9 +24,9 @@ const createTenantByAdmin = asyncHandler(async (req, res) => {
     occupation,
     presentAddress,
     permanentAddress,
-  } = req.body;
+  } = req.body || {};
 
-  if (!name || name.trim().length < 3 || name.trim().length > 25) {
+  if (typeof name !== "string" || !name.trim() || name.trim().length < 3 || name.trim().length > 25) {
     return res.status(400).json({
       success: false,
       message: "Name must be between 3 and 25 characters",

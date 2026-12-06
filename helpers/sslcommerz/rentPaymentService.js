@@ -43,10 +43,7 @@ const verifyAndSettleRentPayment = async ({ data = {} }) => {
   }
 
   const validation = verification.validation;
-  payment.status = "verified";
-  payment.verifiedAt = new Date();
-  payment.paymentMethod = "SSLCommerz";
-  payment.gatewayDetails = {
+  const gatewayDetails = {
     valId: validation.val_id || data.val_id,
     bankTranId: validation.bank_tran_id || data.bank_tran_id || payment.transactionId,
     cardType: validation.card_type || data.card_type || "SSLCommerz Online",
@@ -54,29 +51,47 @@ const verifyAndSettleRentPayment = async ({ data = {} }) => {
     storeAmount: Number(validation.store_amount || data.store_amount || payment.amount),
   };
 
-  await payment.save();
-  await extendTenantLease(payment.tenant, payment.unit);
+  // Atomically claim the pending -> verified transition so concurrent success + IPN callbacks never double-extend leases
+  const claimed = await paymentSchema.findOneAndUpdate(
+    { _id: payment._id, status: { $ne: "verified" } },
+    {
+      $set: {
+        status: "verified",
+        verifiedAt: new Date(),
+        paymentMethod: "SSLCommerz",
+        gatewayDetails,
+      },
+    },
+    { returnDocument: "after" },
+  );
+
+  if (!claimed) {
+    const existingVerified = await paymentSchema.findById(payment._id);
+    return { ok: true, alreadyProcessed: true, payment: existingVerified || payment };
+  }
+
+  await extendTenantLease(claimed.tenant, claimed.unit);
   await invalidateCache("admin", "units", "payments", "tenant");
 
   const [tenant, unit] = await Promise.all([
-    authSchema.findById(payment.tenant).select("name email"),
-    unitSchema.findById(payment.unit).select("unitNumber"),
+    authSchema.findById(claimed.tenant).select("name email"),
+    unitSchema.findById(claimed.unit).select("unitNumber"),
   ]);
 
   if (tenant?.email) {
     try {
       await sendNoticeEmail({
         email: tenant.email,
-        subject: `Official Rent Receipt for ${payment.month} (SSLCommerz)`,
+        subject: `Official Rent Receipt for ${claimed.month} (SSLCommerz)`,
         title: "Online Rent Payment Verified",
         message: `Hello ${tenant.name}, your online rent payment via SSLCommerz has been verified automatically.`,
         details: {
-          Receipt: `RN-${payment._id}`,
+          Receipt: `RN-${claimed._id}`,
           Unit: unit?.unitNumber || "",
-          Month: payment.month,
-          "Amount Paid": `${payment.amount} BDT`,
-          Gateway: `SSLCommerz (${payment.gatewayDetails.cardType})`,
-          "Transaction ID": payment.transactionId,
+          Month: claimed.month,
+          "Amount Paid": `${claimed.amount} BDT`,
+          Gateway: `SSLCommerz (${claimed.gatewayDetails.cardType})`,
+          "Transaction ID": claimed.transactionId,
           Status: "Verified & Paid",
         },
       });
@@ -85,7 +100,7 @@ const verifyAndSettleRentPayment = async ({ data = {} }) => {
     }
   }
 
-  return { ok: true, alreadyProcessed: false, payment };
+  return { ok: true, alreadyProcessed: false, payment: claimed };
 };
 
 module.exports = {

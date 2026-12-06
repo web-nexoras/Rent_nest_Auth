@@ -40,8 +40,9 @@ const isLongTermRentalEnabled = async (property = null) => {
     return cachedLongTermEnabled;
   }
 
-  const prop = await getOrInitProperty();
-  const enabled = prop?.modules?.longTermRental !== false;
+  // Read-only lookup so checks at boot or cron startup never auto-create a blank Property doc.
+  const prop = await propertySchema.findOne({}).sort({ createdAt: 1 }).select("modules").lean();
+  const enabled = prop ? prop.modules?.longTermRental !== false : true;
   cachedLongTermEnabled = enabled;
   cachedLongTermAt = Date.now();
   return enabled;

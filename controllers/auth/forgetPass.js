@@ -8,16 +8,17 @@ const { mailSender } = require("../../helpers/email/mailService");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 
 const forgotPassword = asyncHandler(async (req, res) => {
-  const { email } = req.body;
+  const { email } = req.body || {};
 
-  if (!email) {
+  if (!email || typeof email !== "string") {
     return res.status(400).json({
       success: false,
       message: "Email is required",
     });
   }
 
-  if (!isValidEmail(email)) {
+  const trimmedEmail = email.trim();
+  if (!isValidEmail(trimmedEmail)) {
     return res.status(400).json({
       success: false,
       message: "Invalid email",
@@ -25,7 +26,7 @@ const forgotPassword = asyncHandler(async (req, res) => {
   }
 
   const user = await authSchema.findOne({
-    email: email.toLowerCase(),
+    email: trimmedEmail.toLowerCase(),
   });
 
   // Return generic success response to prevent email enumeration
@@ -46,7 +47,11 @@ const forgotPassword = asyncHandler(async (req, res) => {
     validateBeforeSave: false,
   });
 
-  const resetLink = `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
+  const clientBaseUrl = (process.env.CLIENT_URL || "http://localhost:3000")
+    .split(",")[0]
+    .trim()
+    .replace(/\/+$/, "");
+  const resetLink = `${clientBaseUrl}/reset-password/${resetToken}`;
 
   try {
     await mailSender({

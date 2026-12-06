@@ -12,6 +12,7 @@ const {
   addDays,
 } = require("../../helpers/booking/dates");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
+const { applyFloorFilter } = require("../../helpers/booking/availability");
 
 // GET /api/v1/admin/calendar?from&to&category&floor
 const getAdminCalendar = asyncHandler(async (req, res) => {
@@ -37,12 +38,19 @@ const getAdminCalendar = asyncHandler(async (req, res) => {
       unitFilter.category = catParam;
     } else {
       const cat = await categorySchema.findOne({ slug: catParam.toLowerCase() }).select("_id").lean();
-      if (cat) unitFilter.category = cat._id;
+      if (!cat) {
+        return res.status(200).json({
+          success: true,
+          from,
+          to,
+          units: [],
+        });
+      }
+      unitFilter.category = cat._id;
     }
   }
   if (req.query.floor) {
-    const f = Number(req.query.floor);
-    if (Number.isInteger(f) && f >= 1) unitFilter.floorLevel = f;
+    applyFloorFilter(unitFilter, req.query.floor);
   }
 
   const units = await unitSchema

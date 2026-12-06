@@ -339,6 +339,7 @@ const getUnitCalendar = async ({ unit, from, to }) => {
 };
 
 module.exports = {
+  applyFloorFilter,
   getAvailableUnits,
   getUnitStatuses,
   getUnitCalendar,

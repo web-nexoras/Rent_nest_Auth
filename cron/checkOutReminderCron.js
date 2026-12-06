@@ -4,6 +4,8 @@ const { runCheckOutReminders } = require("../helpers/booking/checkOutReminderSer
 const CHECKOUT_REMINDER_SCHEDULE = "* * * * *";
 
 const startCheckOutReminderCron = () => {
+  if (process.env.NODE_ENV === "test") return null;
+
   // Run once during startup so reminders are not delayed until the next minute tick.
   runCheckOutReminders().catch((error) =>
     console.error("Check-out reminder job failed:", error.message),

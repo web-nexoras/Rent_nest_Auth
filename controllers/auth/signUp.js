@@ -10,9 +10,9 @@ const { mailSender } = require("../../helpers/email/mailService");
 const authSchema = require("../../models/authSchema");
 
 const signup = asyncHandler(async (req, res) => {
-  const { name, email, phone, password } = req.body;
+  const { name, email, phone, password } = req.body || {};
 
-  if (!name || name.trim().length < 3 || name.trim().length > 25) {
+  if (typeof name !== "string" || !name.trim() || name.trim().length < 3 || name.trim().length > 25) {
     return res.status(400).json({
       success: false,
       message: "Name must be between 3 and 25 characters",

@@ -17,7 +17,7 @@ const { requireApproved } = require("../../middlewares/requireApproved");
 const { requireLongTermRental } = require("../../middlewares/requireLongTermRental");
 const { cacheGet, clearCacheOnSuccess } = require("../../middlewares/redisCache");
 
-const clearUnitCache = clearCacheOnSuccess("admin", "units", "tenants", "payments", "tenant");
+const clearUnitCache = clearCacheOnSuccess("admin", "units", "tenants", "payments", "tenant", "public");
 
 router.post("/create", adminOnly, clearUnitCache, imageUpload.array("images", 3), createUnit);
 router.post("/seed-building", adminOnly, clearUnitCache, seedBuildingUnits);

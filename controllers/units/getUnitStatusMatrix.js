@@ -38,7 +38,9 @@ const getUnitStatusMatrix = asyncHandler(async (req, res) => {
     }),
   );
 
-  const paymentByUnit = new Map(payments.map((p) => [String(p.unit), p]));
+  const paymentByUnitAndTenant = new Map(
+    payments.map((p) => [`${String(p.unit)}:${String(p.tenant)}`, p]),
+  );
   const reminderByTenant = new Map(reminders.map((r) => [String(r.tenant), r]));
 
   const now = new Date();
@@ -75,7 +77,8 @@ const getUnitStatusMatrix = asyncHandler(async (req, res) => {
     occupiedCount += 1;
     expectedRevenue += Number(unit.rentAmount || 0);
 
-    const payment = paymentByUnit.get(String(unit._id)) || null;
+    const payment =
+      paymentByUnitAndTenant.get(`${String(unit._id)}:${String(unit.assignedTenant._id)}`) || null;
     const reminder = reminderByTenant.get(String(unit.assignedTenant._id)) || null;
     const dueDay = unit.rentDueDay || 5;
     const isPastDueDay = isPastMonth || (isCurrentMonth && dayOfMonth > dueDay);

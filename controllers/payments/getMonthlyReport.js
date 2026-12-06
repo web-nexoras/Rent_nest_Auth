@@ -20,12 +20,16 @@ const getMonthlyReport = asyncHandler(async (req, res) => {
     paymentSchema.aggregate([{ $match: { month } }, { $group: { _id: "$status", count: { $sum: 1 }, amount: { $sum: "$amount" } } }]),
   ]);
 
-  const payments = await paymentSchema.find({ month }).select("tenant amount status");
-  const byTenant = new Map(payments.map((payment) => [String(payment.tenant), payment]));
+  const payments = await paymentSchema.find({ month }).select("tenant unit amount status");
+  const byTenantAndUnit = new Map(
+    payments.map((payment) => [`${String(payment.tenant)}:${String(payment.unit)}`, payment]),
+  );
   const rows = tenants.map((tenant) => {
     const assignedUnit = tenant.assignedUnit || null;
     const rentAmount = Number(assignedUnit?.rentAmount || 0);
-    const payment = byTenant.get(String(tenant._id));
+    const payment = assignedUnit
+      ? byTenantAndUnit.get(`${String(tenant._id)}:${String(assignedUnit._id)}`)
+      : null;
     const status = payment?.status || "unpaid";
     return {
       tenant: { id: tenant._id, name: tenant.name, email: tenant.email },
