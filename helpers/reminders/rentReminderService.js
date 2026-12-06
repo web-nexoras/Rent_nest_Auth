@@ -5,6 +5,7 @@ const unitSchema = require("../../models/unitSchema");
 const { getCurrentMonth } = require("../month");
 const { sendNoticeEmail } = require("../email/mailService");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const { isLongTermRentalEnabled } = require("../property/propertyService");
 
 const getTodayKey = (now = new Date()) =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
@@ -113,6 +114,9 @@ const sendSingleTenantReminder = async ({
 
 // Send reminders to all active tenants who have not paid for the target month
 const sendMonthlyRentReminders = async ({ forceManual = false, month = getCurrentMonth(), customNote = "" } = {}) => {
+  if (!(await isLongTermRentalEnabled())) {
+    return { sentCount: 0, results: [], skipped: true };
+  }
   const tenants = await authSchema
     .find({
       role: "tenant",

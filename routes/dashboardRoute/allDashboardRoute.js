@@ -25,6 +25,7 @@ const {
 
 const { adminOnly } = require("../../middlewares/adminOnly");
 const { requireApproved } = require("../../middlewares/requireApproved");
+const { requireLongTermRental } = require("../../middlewares/requireLongTermRental");
 const { cacheGet, clearCacheOnSuccess } = require("../../middlewares/redisCache");
 
 const clearAll = clearCacheOnSuccess("admin", "units", "tenants", "payments", "tenant");
@@ -33,9 +34,9 @@ const clearAll = clearCacheOnSuccess("admin", "units", "tenants", "payments", "t
 router.get("/", adminOnly, cacheGet("admin", 20), getAdminDashboardStats);
 router.get("/tenants", adminOnly, cacheGet("tenants", 20), getAllTenants);
 router.get("/pending", adminOnly, cacheGet("tenants", 20), getPendingUsers);
-router.post("/tenants/create", adminOnly, clearAll, createTenantByAdmin);
-router.put("/tenants/:id", adminOnly, clearAll, updateTenantByAdmin);
-router.patch("/tenants/:id", adminOnly, clearAll, updateTenantByAdmin);
+router.post("/tenants/create", adminOnly, requireLongTermRental, clearAll, createTenantByAdmin);
+router.put("/tenants/:id", adminOnly, requireLongTermRental, clearAll, updateTenantByAdmin);
+router.patch("/tenants/:id", adminOnly, requireLongTermRental, clearAll, updateTenantByAdmin);
 router.delete("/tenants/:id", adminOnly, clearAll, removeTenant);
 router.patch("/tenants/:id/toggle-active", adminOnly, clearAll, toggleTenantActive);
 router.patch("/tenants/:id/approval", adminOnly, clearAll, updateApprovalStatus);

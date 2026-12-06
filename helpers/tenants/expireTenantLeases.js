@@ -1,8 +1,12 @@
 const authSchema = require("../../models/authSchema");
 const unitSchema = require("../../models/unitSchema");
 const { invalidateCache } = require("../../middlewares/redisCache");
+const { isLongTermRentalEnabled } = require("../property/propertyService");
 
 const expireTenantLeases = async (now = new Date()) => {
+  if (!(await isLongTermRentalEnabled())) {
+    return { checked: 0, released: 0, skipped: true };
+  }
   // Give pre-expiry-field assignments one normal renewal window after rollout.
   await authSchema.updateMany(
     { role: "tenant", assignedUnit: { $ne: null }, leaseExpiresAt: null },

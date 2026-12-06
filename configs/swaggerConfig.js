@@ -1366,6 +1366,14 @@ const swaggerSpec = {
         responses: { 201: { description: "Manual booking created" } },
       },
     },
+    "/admin/bookings/attention": {
+      get: {
+        tags: ["Admin Bookings & Property"],
+        security: [{ cookieAuth: [] }],
+        summary: "List overstay, no-show, and refund-due bookings requiring admin attention",
+        responses: { 200: { description: "Attention bookings grouped by category" } },
+      },
+    },
     "/admin/bookings/stats": {
       get: {
         tags: ["Admin Bookings & Property"],

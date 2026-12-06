@@ -22,13 +22,14 @@ const { renderSslSandboxCheckout } = require("../../controllers/payments/sslcomm
 
 const { adminOnly } = require("../../middlewares/adminOnly");
 const { requireApproved } = require("../../middlewares/requireApproved");
+const { requireLongTermRental } = require("../../middlewares/requireLongTermRental");
 const { cacheGet, clearCacheOnSuccess } = require("../../middlewares/redisCache");
 
 const clearPaymentCache = clearCacheOnSuccess("admin", "units", "payments", "tenant");
 
 // Manual payment submission & SSLCommerz online checkout
-router.post("/submit", requireApproved, clearPaymentCache, submitPayment);
-router.post("/ssl/init", requireApproved, clearPaymentCache, initSslPayment);
+router.post("/submit", requireApproved, requireLongTermRental, clearPaymentCache, submitPayment);
+router.post("/ssl/init", requireApproved, requireLongTermRental, clearPaymentCache, initSslPayment);
 router.get("/ssl/sandbox-checkout", renderSslSandboxCheckout);
 router.post("/subscription/success", sslPaymentSuccess);
 router.get("/subscription/success", sslPaymentSuccess);
@@ -48,7 +49,7 @@ router.patch("/verify/:id", adminOnly, clearPaymentCache, verifyPayment);
 router.patch("/reject/:id", adminOnly, clearPaymentCache, rejectPayment);
 router.get("/overdue", adminOnly, cacheGet("payments", 20), getOverdueTenants);
 router.get("/monthly-report", adminOnly, cacheGet("payments", 20), getMonthlyReport);
-router.post("/remind/:tenantId", adminOnly, clearPaymentCache, sendTenantReminderController);
-router.post("/remind-all", adminOnly, clearPaymentCache, sendBulkRemindersController);
+router.post("/remind/:tenantId", adminOnly, requireLongTermRental, clearPaymentCache, sendTenantReminderController);
+router.post("/remind-all", adminOnly, requireLongTermRental, clearPaymentCache, sendBulkRemindersController);
 
 module.exports = router;

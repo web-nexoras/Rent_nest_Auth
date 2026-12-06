@@ -14,6 +14,7 @@ const { getMyUnit } = require("../../controllers/units/getMyUnit");
 
 const { adminOnly } = require("../../middlewares/adminOnly");
 const { requireApproved } = require("../../middlewares/requireApproved");
+const { requireLongTermRental } = require("../../middlewares/requireLongTermRental");
 const { cacheGet, clearCacheOnSuccess } = require("../../middlewares/redisCache");
 
 const clearUnitCache = clearCacheOnSuccess("admin", "units", "tenants", "payments", "tenant");
@@ -26,7 +27,7 @@ router.get("/my-unit", requireApproved, cacheGet("tenant", 20), getMyUnit);
 router.get("/single-unit/:id", requireApproved, cacheGet("units", 25), getSingleUnit);
 router.delete("/del-unit/:id", adminOnly, clearUnitCache, deleteUnit);
 router.patch("/update-unit/:id", adminOnly, clearUnitCache, imageUpload.array("images", 3), updateUnit);
-router.patch("/assign-tenant/:id", adminOnly, clearUnitCache, assignTenant);
-router.patch("/unassign-tenant/:id", adminOnly, clearUnitCache, unassignTenant);
+router.patch("/assign-tenant/:id", adminOnly, requireLongTermRental, clearUnitCache, assignTenant);
+router.patch("/unassign-tenant/:id", adminOnly, requireLongTermRental, clearUnitCache, unassignTenant);
 
 module.exports = router;
