@@ -139,7 +139,7 @@ const swaggerSpec = {
           },
           nidNumber: { type: "string", example: "1994123456789" },
           occupation: { type: "string", example: "Software Engineer" },
-          presentAddress: { type: "string", example: "Uttara, Dhaka" },
+          presentAddress: { type: "string", example: "123 Main Street" },
           permanentAddress: { type: "string", example: "Sylhet" },
         },
       },
@@ -589,9 +589,8 @@ const swaggerSpec = {
       post: {
         tags: ["Units"],
         security: [{ cookieAuth: [] }],
-        summary:
-          "Initialize all 48 standard building units (Floors A–L: A-101..L-1204 with tiered sizes & fixed rents) (Page: AdminUnitsPage.jsx)",
-        responses: { 201: { description: "48 units initialized" } },
+        summary: "Deprecated in production (returns 410; use setup:property CLI or create units manually)",
+        responses: { 410: { description: "Demo seeding disabled in production" } },
       },
     },
     "/unit/status-matrix": {
@@ -1130,7 +1129,7 @@ const swaggerSpec = {
     "/public/property": {
       get: {
         tags: ["Public Booking"],
-        summary: "Get public property configuration, fees, policies, and contact info [Cached 60s]",
+        summary: "Get public property configuration, fees, thresholds, modules, payment settings, policies, and contact info",
         responses: { 200: { description: "Property settings" } },
       },
     },
@@ -1253,9 +1252,12 @@ const swaggerSpec = {
     "/public/bookings/{code}/pay": {
       post: {
         tags: ["Booking Payments"],
-        summary: "Initialize SSLCommerz payment session for an approved booking",
+        summary: "Initialize SSLCommerz payment session for an approved booking (returns 409 with offlineInstructions when onlineEnabled is false)",
         parameters: [{ name: "code", in: "path", required: true, schema: { type: "string" } }],
-        responses: { 200: { description: "Gateway URL and transaction ID" } },
+        responses: {
+          200: { description: "Gateway URL and transaction ID" },
+          409: { description: "Online payments disabled (offlineInstructions returned) or booking not payable" },
+        },
       },
     },
     "/public/my-bookings": {
@@ -1311,7 +1313,7 @@ const swaggerSpec = {
       patch: {
         tags: ["Admin Bookings & Property"],
         security: [{ cookieAuth: [] }],
-        summary: "Update property settings, fees, approvalMode, hold hours, policies",
+        summary: "Update property settings, fees, approvalMode, hold windows, modules, payments, policies",
         responses: { 200: { description: "Updated property settings" } },
       },
     },

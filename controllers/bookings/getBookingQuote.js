@@ -9,33 +9,40 @@ const { parseNumber } = require("../../helpers/numbers");
 
 // POST /api/v1/public/quote
 const getBookingQuote = asyncHandler(async (req, res) => {
-  const { unitId, categoryId, categorySlug, checkIn, checkOut, adults = 1, children = 0 } =
-    req.body || {};
+  const body = req.body || {};
+  const checkIn = body.checkIn;
+  const checkOut = body.checkOut;
 
+  // 1. Validate dates against property rules
   const property = await getOrInitProperty();
   const dateCheck = validateStayDates({ checkIn, checkOut, property });
   if (dateCheck.error) {
     return res.status(400).json({ success: false, message: dateCheck.error });
   }
 
-  const parsedAdults = parseNumber(adults, "adults", { required: true, min: 1, integer: true });
+  // 2. Validate guest counts
+  const parsedAdults = parseNumber(body.adults ?? 1, "adults", { required: true, min: 1, integer: true });
   if (parsedAdults.error) {
     return res.status(400).json({ success: false, message: parsedAdults.error });
   }
-  const parsedChildren = parseNumber(children, "children", { min: 0, integer: true });
+
+  const parsedChildren = parseNumber(body.children ?? 0, "children", { min: 0, integer: true });
   if (parsedChildren.error) {
     return res.status(400).json({ success: false, message: parsedChildren.error });
   }
-  const totalGuests = parsedAdults.value + (parsedChildren.value || 0);
 
+  const childrenCount = parsedChildren.value || 0;
+  const totalGuests = parsedAdults.value + childrenCount;
+
+  // 3. Find the target unit and/or category
   let unit = null;
   let category = null;
 
-  if (unitId) {
-    if (!mongoose.isValidObjectId(unitId)) {
+  if (body.unitId) {
+    if (!mongoose.isValidObjectId(body.unitId)) {
       return res.status(400).json({ success: false, message: "Invalid unitId" });
     }
-    unit = await unitSchema.findById(unitId).lean();
+    unit = await unitSchema.findById(body.unitId).lean();
     if (!unit) {
       return res.status(404).json({ success: false, message: "Unit not found" });
     }
@@ -45,17 +52,14 @@ const getBookingQuote = asyncHandler(async (req, res) => {
     if (unit.category) {
       category = await categorySchema.findOne({ _id: unit.category, isActive: true }).lean();
     }
-  } else if (categoryId || categorySlug) {
-    const query = categoryId
-      ? mongoose.isValidObjectId(categoryId)
-        ? { _id: categoryId, isActive: true }
-        : null
-      : { slug: String(categorySlug).trim().toLowerCase(), isActive: true };
-
-    if (!query) {
+  } else if (body.categoryId) {
+    if (!mongoose.isValidObjectId(body.categoryId)) {
       return res.status(400).json({ success: false, message: "Invalid categoryId" });
     }
-    category = await categorySchema.findOne(query).lean();
+    category = await categorySchema.findOne({ _id: body.categoryId, isActive: true }).lean();
+  } else if (body.categorySlug) {
+    const cleanSlug = String(body.categorySlug).trim().toLowerCase();
+    category = await categorySchema.findOne({ slug: cleanSlug, isActive: true }).lean();
   } else {
     return res.status(400).json({
       success: false,
@@ -67,6 +71,7 @@ const getBookingQuote = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: "Active category not found" });
   }
 
+  // 4. Enforce category-specific minimum stay and guest limit
   const categoryDateCheck = validateStayDates({ checkIn, checkOut, property, category });
   if (categoryDateCheck.error) {
     return res.status(400).json({ success: false, message: categoryDateCheck.error });
@@ -79,12 +84,27 @@ const getBookingQuote = asyncHandler(async (req, res) => {
     });
   }
 
+  // 5. Calculate price breakdown
   const pricing = calculateBookingPricing({
     category,
     unit,
     property,
     nights: dateCheck.nights,
   });
+
+  let unitSummary = null;
+  if (unit) {
+    unitSummary = {
+      _id: unit._id,
+      unitNumber: unit.unitNumber,
+      floor: unit.floor,
+      floorLevel: unit.floorLevel,
+      view: unit.view,
+      nightlyPremium: unit.nightlyPremium,
+    };
+  }
+
+  const effectiveMinNights = category.minNights ?? property.minNights ?? 1;
 
   return res.status(200).json({
     success: true,
@@ -93,25 +113,16 @@ const getBookingQuote = asyncHandler(async (req, res) => {
       checkIn: dateCheck.checkIn,
       checkOut: dateCheck.checkOut,
       adults: parsedAdults.value,
-      children: parsedChildren.value || 0,
+      children: childrenCount,
       guests: totalGuests,
       category: {
         _id: category._id,
         name: category.name,
         slug: category.slug,
         maxGuests: category.maxGuests,
-        minNights: category.minNights ?? property.minNights ?? 1,
+        minNights: effectiveMinNights,
       },
-      unit: unit
-        ? {
-            _id: unit._id,
-            unitNumber: unit.unitNumber,
-            floor: unit.floor,
-            floorLevel: unit.floorLevel,
-            view: unit.view,
-            nightlyPremium: unit.nightlyPremium,
-          }
-        : null,
+      unit: unitSummary,
     },
   });
 });

@@ -6,7 +6,10 @@ const bookingSchema = require("../../models/bookingSchema");
 const unitNightSchema = require("../../models/unitNightSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { getOrInitProperty } = require("../../helpers/property/propertyService");
-const { validateStayDates, enumerateNights } = require("../../helpers/booking/dates");
+const {
+  validateStayDates,
+  enumerateNights,
+} = require("../../helpers/booking/dates");
 const { calculateBookingPricing } = require("../../helpers/booking/pricing");
 const { generateBookingCode } = require("../../helpers/booking/bookingCode");
 const { expireStaleBookings } = require("../../helpers/booking/expireBookings");
@@ -22,7 +25,10 @@ const {
   sendBookingSubmittedEmails,
   sendBookingApprovedEmail,
 } = require("../../helpers/email/bookingEmails");
-const { isStrictGuestEmail, isValidGuestPhone } = require("../../helpers/booking/guestValidation");
+const {
+  isStrictGuestEmail,
+  isValidGuestPhone,
+} = require("../../helpers/booking/guestValidation");
 
 // POST /api/v1/public/bookings
 const createPublicBooking = asyncHandler(async (req, res) => {
@@ -40,11 +46,14 @@ const createPublicBooking = asyncHandler(async (req, res) => {
   } = req.body || {};
 
   if (!unitId || !mongoose.isValidObjectId(unitId)) {
-    return res.status(400).json({ success: false, message: "Valid unitId is required" });
+    return res
+      .status(400)
+      .json({ success: false, message: "Valid unitId is required" });
   }
 
   const guestName = typeof guest.name === "string" ? guest.name.trim() : "";
-  const guestEmail = typeof guest.email === "string" ? guest.email.trim().toLowerCase() : "";
+  const guestEmail =
+    typeof guest.email === "string" ? guest.email.trim().toLowerCase() : "";
   const guestPhone = typeof guest.phone === "string" ? guest.phone.trim() : "";
   const guestCountry =
     typeof guest.country === "string" && guest.country.trim()
@@ -52,25 +61,44 @@ const createPublicBooking = asyncHandler(async (req, res) => {
       : "Bangladesh";
 
   if (!guestName || guestName.length < 2) {
-    return res.status(400).json({ success: false, message: "Guest full name is required" });
+    return res
+      .status(400)
+      .json({ success: false, message: "Guest full name is required" });
   }
   if (!guestEmail || !isStrictGuestEmail(guestEmail)) {
     return res.status(400).json({
       success: false,
-      message: "Please provide a valid real email address (fake or disposable emails are not accepted)",
+      message:
+        "Please provide a valid real email address (fake or disposable emails are not accepted)",
     });
   }
   if (!guestPhone || !isValidGuestPhone(guestPhone)) {
-    return res.status(400).json({ success: false, message: "Valid guest phone number is required" });
+    return res
+      .status(400)
+      .json({
+        success: false,
+        message: "Valid guest phone number is required",
+      });
   }
 
-  const parsedAdults = parseNumber(adults, "adults", { required: true, min: 1, integer: true });
+  const parsedAdults = parseNumber(adults, "adults", {
+    required: true,
+    min: 1,
+    integer: true,
+  });
   if (parsedAdults.error) {
-    return res.status(400).json({ success: false, message: parsedAdults.error });
+    return res
+      .status(400)
+      .json({ success: false, message: parsedAdults.error });
   }
-  const parsedChildren = parseNumber(children, "children", { min: 0, integer: true });
+  const parsedChildren = parseNumber(children, "children", {
+    min: 0,
+    integer: true,
+  });
   if (parsedChildren.error) {
-    return res.status(400).json({ success: false, message: parsedChildren.error });
+    return res
+      .status(400)
+      .json({ success: false, message: parsedChildren.error });
   }
   const totalGuests = parsedAdults.value + (parsedChildren.value || 0);
 
@@ -92,7 +120,9 @@ const createPublicBooking = asyncHandler(async (req, res) => {
   }
 
   const category = unit.category
-    ? await categorySchema.findOne({ _id: unit.category, isActive: true }).lean()
+    ? await categorySchema
+        .findOne({ _id: unit.category, isActive: true })
+        .lean()
     : null;
   if (!category) {
     return res.status(400).json({
@@ -101,9 +131,16 @@ const createPublicBooking = asyncHandler(async (req, res) => {
     });
   }
 
-  const categoryDateCheck = validateStayDates({ checkIn, checkOut, property, category });
+  const categoryDateCheck = validateStayDates({
+    checkIn,
+    checkOut,
+    property,
+    category,
+  });
   if (categoryDateCheck.error) {
-    return res.status(400).json({ success: false, message: categoryDateCheck.error });
+    return res
+      .status(400)
+      .json({ success: false, message: categoryDateCheck.error });
   }
 
   if (totalGuests > category.maxGuests) {
@@ -154,7 +191,8 @@ const createPublicBooking = asyncHandler(async (req, res) => {
 
   // Cap active holds per guest email or phone (last 10 digits)
   const maxHoldsRaw = Number(process.env.MAX_ACTIVE_HOLDS_PER_CONTACT || 2);
-  const maxActiveHolds = Number.isFinite(maxHoldsRaw) && maxHoldsRaw > 0 ? maxHoldsRaw : 2;
+  const maxActiveHolds =
+    Number.isFinite(maxHoldsRaw) && maxHoldsRaw > 0 ? maxHoldsRaw : 2;
   const phoneDigits = guestPhone.replace(/\D/g, "");
   const last10 = phoneDigits.slice(-10);
 
@@ -186,12 +224,23 @@ const createPublicBooking = asyncHandler(async (req, res) => {
 
   const nightsList = enumerateNights(dateCheck.checkIn, dateCheck.checkOut);
   const now = new Date();
-  const isInstant = property.approvalMode === "instant";
-  const initialStatus = isInstant ? "approved" : "pending";
-  const paymentHoldMinutes = Math.min(1440, Math.max(5, Number(property.paymentHoldMinutes || 30)));
-  const expiresAt = isInstant
-    ? new Date(now.getTime() + paymentHoldMinutes * 60 * 1000)
-    : new Date(now.getTime() + Number(property.pendingHoldHours || 24) * 60 * 60 * 1000);
+  const isInstantMode = property.approvalMode === "instant";
+
+  let initialStatus = "pending";
+  let approvedAt = null;
+  let expiresAt = null;
+
+  if (isInstantMode) {
+    initialStatus = "approved";
+    approvedAt = now;
+    const rawHoldMinutes = Number(property.paymentHoldMinutes || 30);
+    const paymentHoldMinutes = Math.min(1440, Math.max(5, rawHoldMinutes));
+    expiresAt = new Date(now.getTime() + paymentHoldMinutes * 60 * 1000);
+  } else {
+    const pendingHoldHours = Number(property.pendingHoldHours || 24);
+    expiresAt = new Date(now.getTime() + pendingHoldHours * 60 * 60 * 1000);
+  }
+
   const snapshots = buildBookingSnapshotFields({ unit, category });
 
   let authenticatedUserId = null;
@@ -232,12 +281,12 @@ const createPublicBooking = asyncHandler(async (req, res) => {
         status: initialStatus,
         paymentStatus: "unpaid",
         expiresAt,
-        approvedAt: isInstant ? now : null,
+        approvedAt,
         source: "online",
         statusHistory: [
           {
             status: initialStatus,
-            note: isInstant
+            note: isInstantMode
               ? "Booking created and auto-approved (instant mode)"
               : "Booking request submitted by guest",
             actor: "guest",
@@ -286,19 +335,25 @@ const createPublicBooking = asyncHandler(async (req, res) => {
 
   await invalidateCache("admin", "units", "public");
 
-  if (isInstant) {
-    sendBookingApprovedEmail({ booking, unit, category, property }).catch(() => {});
+  if (isInstantMode) {
+    sendBookingApprovedEmail({ booking, unit, category, property }).catch(
+      () => {},
+    );
   } else {
-    sendBookingSubmittedEmails({ booking, unit, category, property }).catch(() => {});
+    sendBookingSubmittedEmails({ booking, unit, category, property }).catch(
+      () => {},
+    );
   }
 
   const statusToken = signStatusToken(booking.code);
 
+  const responseMessage = isInstantMode
+    ? "Booking approved. Please complete payment before the hold expires."
+    : "Booking request submitted. Awaiting admin approval.";
+
   return res.status(201).json({
     success: true,
-    message: isInstant
-      ? "Booking approved. Please complete payment before the hold expires."
-      : "Booking request submitted. Awaiting admin approval.",
+    message: responseMessage,
     statusToken,
     booking: sanitizeBookingForGuest({
       ...booking.toObject(),

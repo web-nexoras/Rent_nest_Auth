@@ -1,10 +1,5 @@
-const crypto = require("node:crypto");
-
-// SSLCommerz gateway session and strict server-side payment validation helper
+// SSLCommerz gateway session and strict server-side payment validation helper (sandbox or live)
 const isLiveSsl = () => String(process.env.SSL_IS_LIVE).toLowerCase() === "true";
-
-const isDemoModeEnabled = () =>
-  !isLiveSsl() && String(process.env.DEMO_MODE).toLowerCase() === "true";
 
 const getSslBaseUrl = () =>
   isLiveSsl() ? "https://securepay.sslcommerz.com" : "https://sandbox.sslcommerz.com";
@@ -20,34 +15,11 @@ const getStoreCredentials = () => {
   return { store_id, store_passwd };
 };
 
-const getDemoSecret = () => {
-  const secret = (process.env.JWT_SEC || "").trim();
-  if (!secret) {
-    throw new Error("JWT_SEC is not configured");
-  }
-  return secret;
-};
-
 const getServerOrigin = (req) => {
   const configured = (process.env.PUBLIC_API_URL || "").trim().replace(/\/+$/, "");
   if (configured) return configured;
   const port = process.env.PORT || 5000;
   return `${req.protocol}://${req.get("host") || `localhost:${port}`}`;
-};
-
-const signDemoToken = ({ tranId, amount, valId }) =>
-  crypto
-    .createHmac("sha256", getDemoSecret())
-    .update(`${tranId}:${Number(amount)}:${valId}`)
-    .digest("hex");
-
-const verifyDemoToken = ({ tranId, amount, valId, sig }) => {
-  if (!sig || !tranId || !valId) return false;
-  const expected = signDemoToken({ tranId, amount, valId });
-  const a = Buffer.from(String(sig));
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
 };
 
 const initSslSession = async (payload) => {
@@ -114,48 +86,6 @@ const verifySslGatewayPayload = async ({
     return { ok: false, reason: "Missing val_id in payment callback" };
   }
 
-  // Local signed demo sandbox verification when DEMO_MODE=true and SSL_IS_LIVE!=true
-  if (
-    isDemoModeEnabled() &&
-    valId.startsWith("DEMO-VAL-") &&
-    data.demo_sig &&
-    verifyDemoToken({
-      tranId: data.tran_id || expectedTranId,
-      amount: data.amount ?? data.store_amount ?? expectedAmount,
-      valId,
-      sig: data.demo_sig,
-    })
-  ) {
-    const callbackTranId = String(data.tran_id || "").trim();
-    const callbackAmount = Number(data.amount ?? data.store_amount);
-    const callbackCurrency = String(data.currency || "BDT").trim().toUpperCase();
-
-    if (callbackTranId !== expectedTranId) {
-      return { ok: false, reason: "Transaction ID mismatch" };
-    }
-    if (!Number.isFinite(callbackAmount) || Math.abs(callbackAmount - Number(expectedAmount)) > 0.01) {
-      return { ok: false, reason: "Payment amount mismatch" };
-    }
-    if (callbackCurrency !== expectedCurrency.toUpperCase()) {
-      return { ok: false, reason: "Payment currency mismatch" };
-    }
-
-    return {
-      ok: true,
-      validation: {
-        status: "VALID",
-        val_id: valId,
-        tran_id: callbackTranId,
-        amount: callbackAmount,
-        currency: callbackCurrency,
-        bank_tran_id: data.bank_tran_id || `DEMO-BANK-${Date.now()}`,
-        card_type: data.card_type || "SSLCommerz-Demo",
-        card_issuer: data.card_issuer || "SSLCommerz Sandbox",
-        store_amount: callbackAmount,
-      },
-    };
-  }
-
   const validation = await validateSslPayment(valId);
   if (!validation) {
     return { ok: false, reason: "SSLCommerz validation API unreachable or returned empty response" };
@@ -190,12 +120,9 @@ const verifySslGatewayPayload = async ({
 
 module.exports = {
   isLiveSsl,
-  isDemoModeEnabled,
   getSslBaseUrl,
   getStoreCredentials,
   getServerOrigin,
-  signDemoToken,
-  verifyDemoToken,
   initSslSession,
   validateSslPayment,
   verifySslGatewayPayload,

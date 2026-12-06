@@ -1,12 +1,10 @@
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { getOrInitProperty } = require("../../helpers/property/propertyService");
-const { isDemoModeEnabled } = require("../../helpers/sslcommerz/sslCommerzService");
 
 const getPublicProperty = asyncHandler(async (req, res) => {
   const property = await getOrInitProperty();
   return res.status(200).json({
     success: true,
-    demoMode: isDemoModeEnabled(),
     property: {
       _id: property._id,
       name: property.name,
@@ -27,6 +25,10 @@ const getPublicProperty = asyncHandler(async (req, res) => {
       monthlyThresholdNights: property.monthlyThresholdNights,
       modules: {
         longTermRental: property.modules?.longTermRental !== false,
+      },
+      payments: {
+        onlineEnabled: Boolean(property.payments?.onlineEnabled),
+        offlineInstructions: property.payments?.offlineInstructions || "",
       },
       cancellationPolicy: property.cancellationPolicy,
       contact: property.contact,

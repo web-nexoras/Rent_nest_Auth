@@ -1,0 +1,72 @@
+{
+  "property": {
+    "name": "",
+    "slug": "",
+    "currency": "BDT",
+    "timezone": "Asia/Dhaka",
+    "checkInTime": "14:00",
+    "checkOutTime": "11:00",
+    "taxPercent": 0,
+    "serviceChargePercent": 0,
+    "cleaningFee": 0,
+    "approvalMode": "manual",
+    "pendingHoldHours": 24,
+    "approvedHoldHours": 12,
+    "paymentHoldMinutes": 30,
+    "minNights": 1,
+    "maxNights": 90,
+    "weeklyThresholdNights": 7,
+    "fortnightThresholdNights": 15,
+    "monthlyThresholdNights": 30,
+    "cancellationPolicy": "",
+    "modules": {
+      "longTermRental": true
+    },
+    "payments": {
+      "onlineEnabled": false,
+      "offlineInstructions": ""
+    },
+    "contact": {
+      "email": "",
+      "phone": "",
+      "whatsapp": "",
+      "address": "",
+      "city": "",
+      "country": ""
+    }
+  },
+  "categories": [
+    {
+      "name": "Your Category Name",
+      "slug": "your-category-slug",
+      "tier": "comfort",
+      "description": "",
+      "amenities": [],
+      "sizeSqft": 0,
+      "bedrooms": 1,
+      "bathrooms": 1,
+      "maxGuests": 2,
+      "bedType": "",
+      "nightlyRate": 0,
+      "weeklyDiscountPercent": 0,
+      "fortnightDiscountPercent": 0,
+      "monthlyRate": 0,
+      "minNights": null,
+      "isActive": true
+    }
+  ],
+  "units": [
+    {
+      "unitNumber": "A-101",
+      "floor": "Floor A",
+      "floorLevel": 1,
+      "category": "your-category-slug",
+      "view": "",
+      "nightlyPremium": 0,
+      "rentAmount": 0,
+      "rentDueDay": 5,
+      "isBookable": true,
+      "description": ""
+    }
+  ]
+}

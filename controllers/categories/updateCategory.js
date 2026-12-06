@@ -11,6 +11,20 @@ const { parseNumber } = require("../../helpers/numbers");
 const { assertPricingMonotonic } = require("../../helpers/booking/pricing");
 const { toSlug, parseStringArray, parseBoolean } = require("../../helpers/categories/categoryUtils");
 
+const ALLOWED_TIERS = ["economy", "comfort", "luxury"];
+
+function setOptionalCategoryNumber(category, fieldName, rawValue, rules) {
+  if (rawValue === undefined) {
+    return null;
+  }
+  const result = parseNumber(rawValue, fieldName, rules);
+  if (result.error) {
+    return result.error;
+  }
+  category[fieldName] = result.value;
+  return null;
+}
+
 // Admin: update category + images
 const updateCategory = asyncHandler(async (req, res) => {
   const { id } = req.params;
@@ -23,36 +37,18 @@ const updateCategory = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: "Category not found" });
   }
 
-  const {
-    name,
-    slug,
-    tier,
-    description,
-    amenities,
-    images: bodyImages,
-    replaceImages,
-    sizeSqft,
-    bedrooms,
-    bathrooms,
-    maxGuests,
-    bedType,
-    nightlyRate,
-    weeklyDiscountPercent,
-    fortnightDiscountPercent,
-    monthlyRate,
-    minNights,
-    isActive,
-  } = req.body || {};
+  const body = req.body || {};
 
-  if (name !== undefined) {
-    if (typeof name !== "string" || !name.trim()) {
+  // 1. Validate text and status fields
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || !body.name.trim()) {
       return res.status(400).json({ success: false, message: "Category name cannot be empty" });
     }
-    category.name = name.trim();
+    category.name = body.name.trim();
   }
 
-  if (slug !== undefined) {
-    const cleanSlug = toSlug(slug);
+  if (body.slug !== undefined) {
+    const cleanSlug = toSlug(body.slug);
     if (!cleanSlug) {
       return res.status(400).json({ success: false, message: "Invalid category slug" });
     }
@@ -63,56 +59,57 @@ const updateCategory = asyncHandler(async (req, res) => {
     category.slug = cleanSlug;
   }
 
-  if (tier !== undefined) {
-    if (!["economy", "comfort", "luxury"].includes(tier)) {
+  if (body.tier !== undefined) {
+    if (!ALLOWED_TIERS.includes(body.tier)) {
       return res.status(400).json({
         success: false,
         message: "tier must be one of: economy, comfort, luxury",
       });
     }
-    category.tier = tier;
+    category.tier = body.tier;
   }
 
-  if (description !== undefined) category.description = String(description).trim();
-  if (bedType !== undefined) category.bedType = String(bedType).trim();
-
-  if (amenities !== undefined) {
-    category.amenities = parseStringArray(amenities) || [];
+  if (body.description !== undefined) {
+    category.description = String(body.description).trim();
+  }
+  if (body.bedType !== undefined) {
+    category.bedType = String(body.bedType).trim();
+  }
+  if (body.amenities !== undefined) {
+    category.amenities = parseStringArray(body.amenities) || [];
   }
 
-  if (isActive !== undefined) {
-    const activeFlag = parseBoolean(isActive);
+  if (body.isActive !== undefined) {
+    const activeFlag = parseBoolean(body.isActive);
     if (activeFlag === undefined) {
       return res.status(400).json({ success: false, message: "isActive must be a boolean" });
     }
     category.isActive = activeFlag;
   }
 
-  const numFields = [
-    ["sizeSqft", sizeSqft, { min: 0 }],
-    ["bedrooms", bedrooms, { min: 0, integer: true }],
-    ["bathrooms", bathrooms, { min: 1, integer: true }],
-    ["maxGuests", maxGuests, { min: 1, integer: true }],
-    ["nightlyRate", nightlyRate, { min: 0 }],
-    ["weeklyDiscountPercent", weeklyDiscountPercent, { min: 0, max: 100 }],
-    ["fortnightDiscountPercent", fortnightDiscountPercent, { min: 0, max: 90 }],
-    ["monthlyRate", monthlyRate, { min: 0 }],
-  ];
+  // 2. Validate numeric rates and room dimensions
+  const numberError =
+    setOptionalCategoryNumber(category, "sizeSqft", body.sizeSqft, { min: 0 }) ||
+    setOptionalCategoryNumber(category, "bedrooms", body.bedrooms, { min: 0, integer: true }) ||
+    setOptionalCategoryNumber(category, "bathrooms", body.bathrooms, { min: 1, integer: true }) ||
+    setOptionalCategoryNumber(category, "maxGuests", body.maxGuests, { min: 1, integer: true }) ||
+    setOptionalCategoryNumber(category, "nightlyRate", body.nightlyRate, { min: 0 }) ||
+    setOptionalCategoryNumber(category, "weeklyDiscountPercent", body.weeklyDiscountPercent, { min: 0, max: 100 }) ||
+    setOptionalCategoryNumber(category, "fortnightDiscountPercent", body.fortnightDiscountPercent, {
+      min: 0,
+      max: 90,
+    }) ||
+    setOptionalCategoryNumber(category, "monthlyRate", body.monthlyRate, { min: 0 });
 
-  for (const [key, raw, opts] of numFields) {
-    if (raw === undefined) continue;
-    const parsed = parseNumber(raw, key, opts);
-    if (parsed.error) {
-      return res.status(400).json({ success: false, message: parsed.error });
-    }
-    category[key] = parsed.value;
+  if (numberError) {
+    return res.status(400).json({ success: false, message: numberError });
   }
 
-  if (minNights !== undefined) {
-    if (minNights === null || minNights === "") {
+  if (body.minNights !== undefined) {
+    if (body.minNights === null || body.minNights === "") {
       category.minNights = null;
     } else {
-      const parsedMin = parseNumber(minNights, "minNights", { min: 1, integer: true });
+      const parsedMin = parseNumber(body.minNights, "minNights", { min: 1, integer: true });
       if (parsedMin.error) {
         return res.status(400).json({ success: false, message: parsedMin.error });
       }
@@ -120,9 +117,14 @@ const updateCategory = asyncHandler(async (req, res) => {
     }
   }
 
-  const propertyDoc =
-    (category.property ? await propertySchema.findById(category.property).lean() : null) ||
-    (await getOrInitProperty());
+  // 3. Check monotonic pricing against the property config
+  let propertyDoc = null;
+  if (category.property) {
+    propertyDoc = await propertySchema.findById(category.property).lean();
+  }
+  if (!propertyDoc) {
+    propertyDoc = await getOrInitProperty();
+  }
 
   try {
     assertPricingMonotonic(category, propertyDoc);
@@ -130,8 +132,9 @@ const updateCategory = asyncHandler(async (req, res) => {
     return res.status(err.statusCode || 400).json({ success: false, message: err.message });
   }
 
+  // 4. Upload any new images and clean up removed ones
   const uploadedUrls = [];
-  if (req.files?.length) {
+  if (req.files && req.files.length > 0) {
     for (const file of req.files) {
       const url = await uploadCloudinary({
         mimetype: file.mimetype,
@@ -141,17 +144,21 @@ const updateCategory = asyncHandler(async (req, res) => {
     }
   }
 
-  const shouldReplace = parseBoolean(replaceImages) === true;
-  if (bodyImages !== undefined || uploadedUrls.length > 0) {
-    const nextList =
-      bodyImages !== undefined
-        ? [...(parseStringArray(bodyImages) || []), ...uploadedUrls]
-        : shouldReplace
-          ? uploadedUrls
-          : [...(category.images || []), ...uploadedUrls];
+  const shouldReplace = parseBoolean(body.replaceImages) === true;
+  if (body.images !== undefined || uploadedUrls.length > 0) {
+    let nextImages = [];
+    if (body.images !== undefined) {
+      const bodyImageList = parseStringArray(body.images) || [];
+      nextImages = [...bodyImageList, ...uploadedUrls];
+    } else if (shouldReplace) {
+      nextImages = uploadedUrls;
+    } else {
+      const existingImages = category.images || [];
+      nextImages = [...existingImages, ...uploadedUrls];
+    }
 
-    const removed = (category.images || []).filter((oldUrl) => !nextList.includes(oldUrl));
-    for (const oldUrl of removed) {
+    const removedUrls = (category.images || []).filter((oldUrl) => !nextImages.includes(oldUrl));
+    for (const oldUrl of removedUrls) {
       try {
         await destroyFromCloudinary(oldUrl);
       } catch (err) {
@@ -159,7 +166,7 @@ const updateCategory = asyncHandler(async (req, res) => {
       }
     }
 
-    category.images = nextList;
+    category.images = nextImages;
   }
 
   await category.save();

@@ -3,7 +3,8 @@ const paymentSchema = require("../../../models/paymentSchema");
 const authSchema = require("../../../models/authSchema");
 const unitSchema = require("../../../models/unitSchema");
 const { getCurrentMonth, isValidMonth } = require("../../../helpers/month");
-const { initSslSession, isDemoModeEnabled, getServerOrigin } = require("../../../helpers/sslcommerz/sslCommerzService");
+const { initSslSession, getServerOrigin } = require("../../../helpers/sslcommerz/sslCommerzService");
+const { getOrInitProperty } = require("../../../helpers/property/propertyService");
 const { invalidateCache } = require("../../../middlewares/redisCache");
 
 // Initialize SSLCommerz payment session locked to unit.rentAmount
@@ -107,9 +108,10 @@ const initSslPayment = asyncHandler(async (req, res) => {
 
   await invalidateCache("admin", "units", "payments", "tenant");
 
+  const property = await getOrInitProperty();
   const sslPayload = {
     total_amount: fixedAmount,
-    currency: "BDT",
+    currency: property?.currency || "BDT",
     tran_id: tranId,
     success_url: successUrl,
     fail_url: failUrl,
@@ -121,10 +123,10 @@ const initSslPayment = asyncHandler(async (req, res) => {
     product_profile: "non-physical-goods",
     cus_name: tenant.name,
     cus_email: tenant.email,
-    cus_add1: tenant.presentAddress || `Unit ${unit.unitNumber}`,
-    cus_city: "Dhaka",
-    cus_country: "Bangladesh",
-    cus_phone: tenant.phone || "01700000000",
+    cus_add1: tenant.presentAddress || property?.contact?.address || `Unit ${unit.unitNumber}`,
+    cus_city: property?.contact?.city || "N/A",
+    cus_country: property?.contact?.country || "Bangladesh",
+    cus_phone: tenant.phone || property?.contact?.phone || "N/A",
     value_a: String(payment._id),
     value_b: String(tenant._id),
     value_c: String(unit._id),
@@ -147,21 +149,6 @@ const initSslPayment = asyncHandler(async (req, res) => {
     }
   } catch (error) {
     console.warn("SSLCommerz rent init error:", error.message);
-  }
-
-  if (isDemoModeEnabled()) {
-    const fallbackUrl = `${serverOrigin}${baseUrl}/payments/ssl/sandbox-checkout?tran_id=${encodeURIComponent(tranId)}&amount=${fixedAmount}&unit=${encodeURIComponent(unit.unitNumber)}&month=${encodeURIComponent(month)}`;
-    return res.status(200).json({
-      success: true,
-      message: "SSLCommerz Sandbox Checkout Ready",
-      gatewayUrl: fallbackUrl,
-      transactionId: tranId,
-      amount: fixedAmount,
-      month,
-      unitNumber: unit.unitNumber,
-      paymentId: payment._id,
-      mode: "sandbox-direct",
-    });
   }
 
   return res.status(502).json({

@@ -1,5 +1,6 @@
 const nodemailer = require("nodemailer");
 const { emailTemp, emailText } = require("./emailTemp.js");
+const { getCachedPropertyContact } = require("../property/propertyService");
 
 const VALID_PROVIDERS = ["resend", "brevo", "smtp"];
 const DEFAULT_PROVIDER_ORDER = "resend,brevo,smtp";
@@ -233,8 +234,26 @@ const sendEmail = async ({ email, subject, otp, resetLink, title, message, detai
   const recipient = (email || notifyEmail).trim();
   if (!recipient) throw new Error("Email recipient is required");
 
-  const htmlContent = emailTemp({ otp, resetLink, title, message, details, actionUrl, actionLabel });
-  const textContent = emailText({ otp, resetLink, title, message, details, actionUrl, actionLabel });
+  const propertyInfo = await getCachedPropertyContact().catch(() => null);
+  const htmlContent = emailTemp({
+    otp,
+    resetLink,
+    title,
+    message,
+    details,
+    actionUrl,
+    actionLabel,
+    property: propertyInfo,
+  });
+  const textContent = emailText({
+    otp,
+    resetLink,
+    title,
+    message,
+    details,
+    actionUrl,
+    property: propertyInfo,
+  });
 
   if (process.env.NODE_ENV === "test" && process.env.ENABLE_TEST_EMAIL !== "true") {
     return true;

@@ -60,7 +60,7 @@ const runCheckOutReminders = async ({ now = new Date() } = {}) => {
           ],
         },
         { $set: { checkOutReminderClaimedAt: claimedAt } },
-        { new: true },
+        { returnDocument: "after" },
       );
       if (!claimed) continue;
 

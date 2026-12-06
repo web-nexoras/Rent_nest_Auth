@@ -6,7 +6,6 @@ const { MongoMemoryServer } = require("mongodb-memory-server");
 
 process.env.NODE_ENV = "test";
 process.env.JWT_SEC = "test-jwt-secret-key-for-booking-tests";
-process.env.DEMO_MODE = "true";
 process.env.SSL_IS_LIVE = "false";
 process.env.SSL_STORE_ID = "test_store";
 process.env.SSL_STORE_PASSWORD = "test_password";
@@ -24,8 +23,7 @@ delete process.env.BREVO_API_KEY;
 delete process.env.RESEND_API_KEY;
 
 const { app } = require("../server");
-const { seedDemoData } = require("../helpers/units/seedService");
-const { resetDemoData } = require("../scripts/resetDemo");
+const { seedTestPropertyAndUnits, resetTestBookingData } = require("./helpers/testFixtures");
 const {
   expireStaleBookings,
   healOrphanBookingNights,
@@ -34,7 +32,6 @@ const {
 const { calculateBookingPricing } = require("../helpers/booking/pricing");
 const { addDays, getTodayInTimezone } = require("../helpers/booking/dates");
 const { signStatusToken, verifyStatusToken } = require("../helpers/booking/statusToken");
-const { signDemoToken } = require("../helpers/sslcommerz/sslCommerzService");
 const { processBookingPaymentSuccess } = require("../helpers/sslcommerz/bookingPaymentService");
 const bookingEmails = require("../helpers/email/bookingEmails");
 const { invalidateCache } = require("../middlewares/redisCache");
@@ -96,7 +93,7 @@ describe("Rent Nest Booking System Integration Tests", () => {
       authSchema.syncIndexes(),
     ]);
 
-    const seeded = await seedDemoData();
+    const seeded = await seedTestPropertyAndUnits();
     demoProperty = seeded.property;
     demoCategories = seeded.categories;
     demoUnits = await unitSchema.find({}).sort({ floorLevel: 1, unitNumber: 1 }).lean();
@@ -147,7 +144,6 @@ describe("Rent Nest Booking System Integration Tests", () => {
 
   beforeEach(async () => {
     process.env.NODE_ENV = "test";
-    process.env.DEMO_MODE = "true";
     process.env.SSL_IS_LIVE = "false";
     process.env.PUBLIC_RATE_LIMIT_PER_MIN = "500";
     process.env.BOOKING_CREATE_LIMIT_PER_HOUR = "500";
@@ -155,13 +151,18 @@ describe("Rent Nest Booking System Integration Tests", () => {
     process.env.GUEST_LOOKUP_LIMIT_PER_15MIN = "500";
     process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
     delete process.env.PUBLIC_API_URL;
-process.env.BOOKING_CREATE_LIMIT_PER_HOUR = "500";
-process.env.CONTACT_LIMIT_PER_HOUR = "500";
-process.env.GUEST_LOOKUP_LIMIT_PER_15MIN = "500";
-process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
-    await propertySchema.updateOne({}, { $set: { approvalMode: "manual" } });
+    await propertySchema.updateOne(
+      {},
+      {
+        $set: {
+          approvalMode: "manual",
+          "payments.onlineEnabled": true,
+          "payments.offlineInstructions": "Pay offline at reception",
+        },
+      },
+    );
     await unitSchema.updateMany({}, { $set: { assignedTenant: null, status: "vacant", isBookable: true } });
-    await resetDemoData();
+    await resetTestBookingData();
     await invalidateCache("*");
   });
 
@@ -421,7 +422,7 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
     assert.equal(q1.json.quote.tax, Math.round(3100 * 0.05));
     assert.equal(q1.json.quote.total, 3410);
 
-    // 7 nights weekly discount (10%)
+    // 7 nights weekly discount (7%)
     const q7 = await api("/public/quote", {
       method: "POST",
       body: { unitId: e501._id, checkIn: futureDate(5), checkOut: futureDate(12), adults: 2 },
@@ -429,8 +430,8 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
     assert.equal(q7.status, 200);
     assert.equal(q7.json.quote.rateType, "weekly");
     assert.equal(q7.json.quote.baseSubtotal, 18200);
-    assert.equal(q7.json.quote.discountAmount, 1820);
-    assert.equal(q7.json.quote.subtotal, 16380);
+    assert.equal(q7.json.quote.discountAmount, 1274);
+    assert.equal(q7.json.quote.subtotal, 16926);
 
     // 30 nights monthlyRate / 30
     const q30 = await api("/public/quote", {
@@ -472,30 +473,21 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
     });
     assert.equal(appRes.status, 200);
 
-    // Init payment
-    const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
-    assert.equal(payInit.status, 200);
-    const { tranId, amount } = payInit.json;
-
-    // 8a. Reject IPN/success when val_id missing
-    const noValIpn = await api("/payments/booking/ipn", {
-      method: "POST",
-      body: { tran_id: tranId, amount, currency: "BDT" },
-    });
-    assert.equal(noValIpn.status, 400);
-
-    const noValSuccess = await api("/payments/booking/success", {
-      method: "POST",
-      body: { tran_id: tranId, amount, currency: "BDT" },
-    });
-    assert.equal(noValSuccess.status, 302);
-    assert.match(noValSuccess.headers.get("location"), /payment=error/);
-
-    // 8b. Mock fetch for SSLCommerz validation API: reject non-VALID status, wrong amount, wrong tran_id
+    // Stub SSLCommerz gateway session init and validation endpoints
     const originalFetch = globalThis.fetch;
     try {
-      let mockValidationResponse = { status: "FAILED", tran_id: tranId, amount, currency: "BDT" };
+      let mockValidationResponse = { status: "FAILED", tran_id: "", amount: 0, currency: "BDT" };
+      let mockSessionResponse = {
+        status: "SUCCESS",
+        GatewayPageURL: "https://sandbox.sslcommerz.com/gw/test-session",
+      };
       globalThis.fetch = async (url, opts) => {
+        if (String(url).includes("gwprocess/v4/api.php")) {
+          return new Response(JSON.stringify(mockSessionResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
         if (String(url).includes("validationserverAPI.php")) {
           return new Response(JSON.stringify(mockValidationResponse), {
             status: 200,
@@ -505,6 +497,27 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
         return originalFetch(url, opts);
       };
 
+      // Init payment
+      const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+      assert.equal(payInit.status, 200);
+      const { tranId, amount } = payInit.json;
+      mockValidationResponse = { status: "FAILED", tran_id: tranId, amount, currency: "BDT" };
+
+      // 8a. Reject IPN/success when val_id missing
+      const noValIpn = await api("/payments/booking/ipn", {
+        method: "POST",
+        body: { tran_id: tranId, amount, currency: "BDT" },
+      });
+      assert.equal(noValIpn.status, 400);
+
+      const noValSuccess = await api("/payments/booking/success", {
+        method: "POST",
+        body: { tran_id: tranId, amount, currency: "BDT" },
+      });
+      assert.equal(noValSuccess.status, 302);
+      assert.match(noValSuccess.headers.get("location"), /payment=error/);
+
+      // 8b. Mocked SSLCommerz validation API: reject non-VALID status, wrong amount, wrong tran_id
       const badStatus = await api("/payments/booking/ipn", {
         method: "POST",
         body: { tran_id: tranId, val_id: "VAL-BAD-STATUS" },
@@ -541,103 +554,114 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
       });
       assert.equal(goodIpn2.status, 200);
       assert.equal(goodIpn2.json.alreadyProcessed, true);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
 
-    // 8d. Sandbox checkout works in DEMO_MODE=true and is blocked when SSL_IS_LIVE=true or DEMO_MODE=false
-    const unit2 = demoUnits[7];
-    const b2 = await api("/public/bookings", {
-      method: "POST",
-      body: {
-        unitId: unit2._id,
-        checkIn: futureDate(20),
-        checkOut: futureDate(22),
-        adults: 2,
-        guest: { name: "Demo Guest", email: "demo@example.com", phone: "01711110012" },
-      },
-    });
-    await api(`/admin/bookings/${b2.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
-    const pay2 = await api(`/public/bookings/${b2.json.booking.code}/pay`, { method: "POST" });
-    assert.equal(pay2.status, 200);
+      // 8d. Sandbox checkout routes are removed (404) and failed gateway init returns 502 with no fake fallback
+      const unit2 = demoUnits[7];
+      const b2 = await api("/public/bookings", {
+        method: "POST",
+        body: {
+          unitId: unit2._id,
+          checkIn: futureDate(20),
+          checkOut: futureDate(22),
+          adults: 2,
+          guest: { name: "Gateway Guest", email: "gateway@example.com", phone: "01711110012" },
+        },
+      });
+      await api(`/admin/bookings/${b2.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
 
-    const sandboxHtml = await api(`/payments/booking/sandbox-checkout?tran_id=${pay2.json.tranId}`);
-    assert.equal(sandboxHtml.status, 200);
-    assert.match(sandboxHtml.text, /DEMO-VAL-/);
+      mockSessionResponse = { status: "FAILED", failedreason: "Invalid credentials" };
+      const payFail502 = await api(`/public/bookings/${b2.json.booking.code}/pay`, { method: "POST" });
+      assert.equal(payFail502.status, 502);
 
-    const valMatch = sandboxHtml.text.match(/name="val_id" value="([^"]+)"/);
-    const sigMatch = sandboxHtml.text.match(/name="demo_sig" value="([^"]+)"/);
-    const demoPayRes = await api("/payments/booking/success", {
-      method: "POST",
-      body: {
+      const noBookingSandbox = await api("/payments/booking/sandbox-checkout?tran_id=ANY");
+      assert.equal(noBookingSandbox.status, 404);
+      const noRentSandbox = await api("/payments/ssl/sandbox-checkout?tran_id=ANY");
+      assert.equal(noRentSandbox.status, 404);
+
+      mockSessionResponse = {
+        status: "SUCCESS",
+        GatewayPageURL: "https://sandbox.sslcommerz.com/gw/test-session-2",
+      };
+      const pay2 = await api(`/public/bookings/${b2.json.booking.code}/pay`, { method: "POST" });
+      assert.equal(pay2.status, 200);
+
+      mockValidationResponse = {
+        status: "VALID",
         tran_id: pay2.json.tranId,
-        val_id: valMatch[1],
+        val_id: "VAL-GW-2",
         amount: pay2.json.amount,
         currency: "BDT",
-        demo_sig: sigMatch[1],
-      },
-    });
-    assert.equal(demoPayRes.status, 302);
-    assert.match(demoPayRes.headers.get("location"), /payment=success/);
+      };
+      const successPayRes = await api("/payments/booking/success", {
+        method: "POST",
+        body: {
+          tran_id: pay2.json.tranId,
+          val_id: "VAL-GW-2",
+          amount: pay2.json.amount,
+          currency: "BDT",
+        },
+      });
+      assert.equal(successPayRes.status, 302);
+      assert.match(successPayRes.headers.get("location"), /payment=success/);
 
-    process.env.SSL_IS_LIVE = "true";
-    const blockedSandbox = await api(`/payments/booking/sandbox-checkout?tran_id=${pay2.json.tranId}`);
-    assert.equal(blockedSandbox.status, 403);
-    process.env.SSL_IS_LIVE = "false";
+      // 8e. Expired booking payment: refund_due when nights taken by another booking
+      const unit3 = demoUnits[8];
+      const bExp = await api("/public/bookings", {
+        method: "POST",
+        body: {
+          unitId: unit3._id,
+          checkIn: futureDate(25),
+          checkOut: futureDate(27),
+          adults: 2,
+          guest: { name: "Late Pay", email: "late@example.com", phone: "01711110013" },
+        },
+      });
+      await api(`/admin/bookings/${bExp.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
+      const payExp = await api(`/public/bookings/${bExp.json.booking.code}/pay`, { method: "POST" });
+      assert.equal(payExp.status, 200);
 
-    // 8e. Expired booking payment: refund_due when nights taken by another booking
-    const unit3 = demoUnits[8];
-    const bExp = await api("/public/bookings", {
-      method: "POST",
-      body: {
-        unitId: unit3._id,
-        checkIn: futureDate(25),
-        checkOut: futureDate(27),
-        adults: 2,
-        guest: { name: "Late Pay", email: "late@example.com", phone: "01711110013" },
-      },
-    });
-    await api(`/admin/bookings/${bExp.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
-    const payExp = await api(`/public/bookings/${bExp.json.booking.code}/pay`, { method: "POST" });
+      // Force booking to expire and another guest takes the nights
+      await bookingSchema.updateOne(
+        { _id: bExp.json.booking._id },
+        { $set: { expiresAt: new Date(Date.now() - 60_000) } },
+      );
+      await expireStaleBookings();
 
-    // Force booking to expire and another guest takes the nights
-    await bookingSchema.updateOne(
-      { _id: bExp.json.booking._id },
-      { $set: { expiresAt: new Date(Date.now() - 60_000) } },
-    );
-    await expireStaleBookings();
+      const bNew = await api("/public/bookings", {
+        method: "POST",
+        body: {
+          unitId: unit3._id,
+          checkIn: futureDate(25),
+          checkOut: futureDate(27),
+          adults: 2,
+          guest: { name: "New Guest", email: "new@example.com", phone: "01711110014" },
+        },
+      });
+      assert.equal(bNew.status, 201);
 
-    const bNew = await api("/public/bookings", {
-      method: "POST",
-      body: {
-        unitId: unit3._id,
-        checkIn: futureDate(25),
-        checkOut: futureDate(27),
-        adults: 2,
-        guest: { name: "New Guest", email: "new@example.com", phone: "01711110014" },
-      },
-    });
-    assert.equal(bNew.status, 201);
-
-    const lateValId = `DEMO-VAL-${Date.now()}`;
-    const lateSig = signDemoToken({
-      tranId: payExp.json.tranId,
-      amount: payExp.json.amount,
-      valId: lateValId,
-    });
-    const lateIpn = await api("/payments/booking/ipn", {
-      method: "POST",
-      body: {
+      const lateValId = `VAL-LATE-${Date.now()}`;
+      mockValidationResponse = {
+        status: "VALID",
         tran_id: payExp.json.tranId,
         val_id: lateValId,
         amount: payExp.json.amount,
         currency: "BDT",
-        demo_sig: lateSig,
-      },
-    });
-    assert.equal(lateIpn.status, 200);
-    assert.equal(lateIpn.json.outcome, "refund_due");
-    assert.equal(lateIpn.json.paymentStatus, "refund_due");
+      };
+      const lateIpn = await api("/payments/booking/ipn", {
+        method: "POST",
+        body: {
+          tran_id: payExp.json.tranId,
+          val_id: lateValId,
+          amount: payExp.json.amount,
+          currency: "BDT",
+        },
+      });
+      assert.equal(lateIpn.status, 200);
+      assert.equal(lateIpn.json.outcome, "refund_due");
+      assert.equal(lateIpn.json.paymentStatus, "refund_due");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it("9. Lookup anti-enumeration, RBAC (401/403 on admin routes), and public rate limiting", async () => {
@@ -786,18 +810,15 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
     assert.equal(dashRes.json.bookingStats.totalBookings, 1);
   });
 
-  it("11. Abuse protection & B11a hygiene: honeypot, active hold cap, booking-create limiter, demoMode, CORS in prod", async () => {
-    // 11a. getPublicProperty includes demoMode matching DEMO_MODE
-    const propDemoTrue = await api("/public/property");
-    assert.equal(propDemoTrue.status, 200);
-    assert.equal(propDemoTrue.json.demoMode, true);
-
-    process.env.DEMO_MODE = "false";
-    await invalidateCache("*");
-    const propDemoFalse = await api("/public/property");
-    assert.equal(propDemoFalse.status, 200);
-    assert.equal(propDemoFalse.json.demoMode, false);
-    process.env.DEMO_MODE = "true";
+  it("11. Abuse protection & hygiene: honeypot, active hold cap, booking-create limiter, property payments, CORS in prod", async () => {
+    // 11a. getPublicProperty exposes payments and omits removed demoMode field
+    const pubProp = await api("/public/property");
+    assert.equal(pubProp.status, 200);
+    assert.equal(pubProp.json.demoMode, undefined);
+    assert.deepEqual(pubProp.json.property.payments, {
+      onlineEnabled: true,
+      offlineInstructions: "Pay offline at reception",
+    });
 
     // 11b. Honeypot rejects non-empty website field with 400
     const honeypotRes = await api("/public/bookings", {
@@ -889,22 +910,30 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
       process.env.NODE_ENV = prevEnv;
     }
 
-    // 11e. signDemoToken throws when JWT_SEC is missing (no hardcoded fallback)
-    const prevJwt = process.env.JWT_SEC;
-    try {
-      delete process.env.JWT_SEC;
-      assert.throws(() => signDemoToken({ tranId: "T1", amount: 100, valId: "V1" }), /JWT_SEC/);
-    } finally {
-      process.env.JWT_SEC = prevJwt;
-    }
-
-    // 11f. PUBLIC_API_URL overrides SSL gateway/sandbox origin
+    // 11e. PUBLIC_API_URL overrides SSL gateway callback URLs
     process.env.PUBLIC_API_URL = "https://api.rentnest.example.com";
     await api(`/admin/bookings/${h1.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
-    const payUrlRes = await api(`/public/bookings/${h1.json.booking.code}/pay`, { method: "POST" });
-    assert.equal(payUrlRes.status, 200);
-    assert.ok(payUrlRes.json.gatewayUrl.startsWith("https://api.rentnest.example.com/"));
-    delete process.env.PUBLIC_API_URL;
+    const origFetchUrlTest = globalThis.fetch;
+    let capturedSuccessUrl = "";
+    try {
+      globalThis.fetch = async (url, opts) => {
+        if (String(url).includes("gwprocess/v4/api.php")) {
+          const params = new URLSearchParams(opts.body);
+          capturedSuccessUrl = params.get("success_url") || "";
+          return new Response(
+            JSON.stringify({ status: "SUCCESS", GatewayPageURL: "https://sandbox.sslcommerz.com/gw/url-test" }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return origFetchUrlTest(url, opts);
+      };
+      const payUrlRes = await api(`/public/bookings/${h1.json.booking.code}/pay`, { method: "POST" });
+      assert.equal(payUrlRes.status, 200);
+      assert.ok(capturedSuccessUrl.startsWith("https://api.rentnest.example.com/"));
+    } finally {
+      globalThis.fetch = origFetchUrlTest;
+      delete process.env.PUBLIC_API_URL;
+    }
 
     // 11g. bookingCreateLimiter returns 429 when BOOKING_CREATE_LIMIT_PER_HOUR is set low
     process.env.BOOKING_CREATE_LIMIT_PER_HOUR = "2";
@@ -1075,124 +1104,173 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
 
     // 13c. Success, fail, and cancel redirects append working &token=...
     await api(`/admin/bookings/${bRes.json.booking._id}/approve`, { method: "PATCH", cookie: adminCookie });
-    const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
-    assert.equal(payInit.status, 200);
+    const origFetch13 = globalThis.fetch;
+    try {
+      let valPayload13 = { status: "VALID", tran_id: "", amount: 0, currency: "BDT", val_id: "" };
+      globalThis.fetch = async (url, opts) => {
+        if (String(url).includes("gwprocess/v4/api.php")) {
+          return new Response(
+            JSON.stringify({ status: "SUCCESS", GatewayPageURL: "https://sandbox.sslcommerz.com/gw/t13" }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (String(url).includes("validationserverAPI.php")) {
+          return new Response(JSON.stringify(valPayload13), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return origFetch13(url, opts);
+      };
 
-    const failRedir = await api("/payments/booking/fail", {
-      method: "POST",
-      body: { tran_id: payInit.json.tranId },
-    });
-    assert.equal(failRedir.status, 302);
-    const failLoc = new URL(failRedir.headers.get("location"));
-    assert.equal(failLoc.pathname, `/bookings/${code}`);
-    assert.equal(failLoc.searchParams.get("payment"), "failed");
-    assert.ok(failLoc.searchParams.get("token"));
+      const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+      assert.equal(payInit.status, 200);
 
-    const payInit2 = await api(`/public/bookings/${code}/pay`, { method: "POST" });
-    const cancelRedir = await api("/payments/booking/cancel", {
-      method: "POST",
-      body: { tran_id: payInit2.json.tranId },
-    });
-    assert.equal(cancelRedir.status, 302);
-    const cancelLoc = new URL(cancelRedir.headers.get("location"));
-    assert.equal(cancelLoc.pathname, `/bookings/${code}`);
-    assert.equal(cancelLoc.searchParams.get("payment"), "cancelled");
-    assert.ok(cancelLoc.searchParams.get("token"));
+      const failRedir = await api("/payments/booking/fail", {
+        method: "POST",
+        body: { tran_id: payInit.json.tranId },
+      });
+      assert.equal(failRedir.status, 302);
+      const failLoc = new URL(failRedir.headers.get("location"));
+      assert.equal(failLoc.pathname, `/bookings/${code}`);
+      assert.equal(failLoc.searchParams.get("payment"), "failed");
+      assert.ok(failLoc.searchParams.get("token"));
 
-    const payInit3 = await api(`/public/bookings/${code}/pay`, { method: "POST" });
-    const sandboxHtml = await api(`/payments/booking/sandbox-checkout?tran_id=${payInit3.json.tranId}`);
-    const valId = sandboxHtml.text.match(/name="val_id" value="([^"]+)"/)[1];
-    const demoSig = sandboxHtml.text.match(/name="demo_sig" value="([^"]+)"/)[1];
+      const payInit2 = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+      const cancelRedir = await api("/payments/booking/cancel", {
+        method: "POST",
+        body: { tran_id: payInit2.json.tranId },
+      });
+      assert.equal(cancelRedir.status, 302);
+      const cancelLoc = new URL(cancelRedir.headers.get("location"));
+      assert.equal(cancelLoc.pathname, `/bookings/${code}`);
+      assert.equal(cancelLoc.searchParams.get("payment"), "cancelled");
+      assert.ok(cancelLoc.searchParams.get("token"));
 
-    const successRedir = await api("/payments/booking/success", {
-      method: "POST",
-      body: {
+      const payInit3 = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+      const valId = "VAL-T13-OK";
+      valPayload13 = {
+        status: "VALID",
         tran_id: payInit3.json.tranId,
         val_id: valId,
         amount: payInit3.json.amount,
         currency: "BDT",
-        demo_sig: demoSig,
-      },
-    });
-    assert.equal(successRedir.status, 302);
-    const successLoc = new URL(successRedir.headers.get("location"));
-    assert.equal(successLoc.pathname, `/bookings/${code}`);
-    assert.equal(successLoc.searchParams.get("payment"), "success");
-    const redirectToken = successLoc.searchParams.get("token");
-    assert.ok(redirectToken);
+      };
 
-    const afterPayStatus = await api(`/public/bookings/${code}/status?token=${encodeURIComponent(redirectToken)}`);
-    assert.equal(afterPayStatus.status, 200);
-    assert.equal(afterPayStatus.json.booking.status, "confirmed");
-    assert.equal(afterPayStatus.json.payments.length >= 1, true);
-    const paidSummary = afterPayStatus.json.payments.find((p) => p.status === "paid");
-    assert.ok(paidSummary);
-    assert.deepEqual(Object.keys(paidSummary).sort(), ["amount", "paidAt", "status"]);
+      const successRedir = await api("/payments/booking/success", {
+        method: "POST",
+        body: {
+          tran_id: payInit3.json.tranId,
+          val_id: valId,
+          amount: payInit3.json.amount,
+          currency: "BDT",
+        },
+      });
+      assert.equal(successRedir.status, 302);
+      const successLoc = new URL(successRedir.headers.get("location"));
+      assert.equal(successLoc.pathname, `/bookings/${code}`);
+      assert.equal(successLoc.searchParams.get("payment"), "success");
+      const redirectToken = successLoc.searchParams.get("token");
+      assert.ok(redirectToken);
+
+      const afterPayStatus = await api(`/public/bookings/${code}/status?token=${encodeURIComponent(redirectToken)}`);
+      assert.equal(afterPayStatus.status, 200);
+      assert.equal(afterPayStatus.json.booking.status, "confirmed");
+      assert.equal(afterPayStatus.json.payments.length >= 1, true);
+      const paidSummary = afterPayStatus.json.payments.find((p) => p.status === "paid");
+      assert.ok(paidSummary);
+      assert.deepEqual(Object.keys(paidSummary).sort(), ["amount", "paidAt", "status"]);
+    } finally {
+      globalThis.fetch = origFetch13;
+    }
   });
 
   it("14. Concurrency race: expireStaleBookings vs processBookingPaymentSuccess across 20 iterations keeps UnitNight invariant", async () => {
     const unit = demoUnits[18];
+    const origFetch14 = globalThis.fetch;
+    let activeValResponse = { status: "VALID", tran_id: "", amount: 0, currency: "BDT", val_id: "" };
 
-    for (let i = 0; i < 20; i += 1) {
-      const checkIn = futureDate(80 + i * 3);
-      const checkOut = futureDate(82 + i * 3);
+    try {
+      globalThis.fetch = async (url, opts) => {
+        if (String(url).includes("gwprocess/v4/api.php")) {
+          return new Response(
+            JSON.stringify({ status: "SUCCESS", GatewayPageURL: "https://sandbox.sslcommerz.com/gw/race" }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (String(url).includes("validationserverAPI.php")) {
+          return new Response(JSON.stringify(activeValResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return origFetch14(url, opts);
+      };
 
-      const bRes = await api("/public/bookings", {
-        method: "POST",
-        body: {
-          unitId: unit._id,
-          checkIn,
-          checkOut,
-          adults: 1,
-          guest: {
-            name: `Race Guest ${i}`,
-            email: `race${i}@example.com`,
-            phone: `017122200${String(i).padStart(2, "0")}`,
+      for (let i = 0; i < 20; i += 1) {
+        const checkIn = futureDate(80 + i * 3);
+        const checkOut = futureDate(82 + i * 3);
+
+        const bRes = await api("/public/bookings", {
+          method: "POST",
+          body: {
+            unitId: unit._id,
+            checkIn,
+            checkOut,
+            adults: 1,
+            guest: {
+              name: `Race Guest ${i}`,
+              email: `race${i}@example.com`,
+              phone: `017122200${String(i).padStart(2, "0")}`,
+            },
           },
-        },
-      });
-      assert.equal(bRes.status, 201);
-      const bookingId = bRes.json.booking._id;
-      const code = bRes.json.booking.code;
+        });
+        assert.equal(bRes.status, 201);
+        const bookingId = bRes.json.booking._id;
+        const code = bRes.json.booking.code;
 
-      await api(`/admin/bookings/${bookingId}/approve`, { method: "PATCH", cookie: adminCookie });
-      const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
-      assert.equal(payInit.status, 200);
+        await api(`/admin/bookings/${bookingId}/approve`, { method: "PATCH", cookie: adminCookie });
+        const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+        assert.equal(payInit.status, 200);
 
-      // Push expiresAt into the past and race expiry vs payment settlement concurrently
-      await bookingSchema.updateOne(
-        { _id: bookingId },
-        { $set: { expiresAt: new Date(Date.now() - 60_000) } },
-      );
+        // Push expiresAt into the past and race expiry vs payment settlement concurrently
+        await bookingSchema.updateOne(
+          { _id: bookingId },
+          { $set: { expiresAt: new Date(Date.now() - 60_000) } },
+        );
 
-      const valId = `DEMO-VAL-RACE-${i}-${Date.now()}`;
-      const demoSig = signDemoToken({
-        tranId: payInit.json.tranId,
-        amount: payInit.json.amount,
-        valId,
-      });
+        const valId = `VAL-RACE-${i}-${Date.now()}`;
+        activeValResponse = {
+          status: "VALID",
+          tran_id: payInit.json.tranId,
+          val_id: valId,
+          amount: payInit.json.amount,
+          currency: "BDT",
+        };
 
-      await Promise.all([
-        expireStaleBookings(),
-        processBookingPaymentSuccess({
-          data: {
-            tran_id: payInit.json.tranId,
-            val_id: valId,
-            amount: payInit.json.amount,
-            currency: "BDT",
-            demo_sig: demoSig,
-          },
-        }),
-      ]);
+        await Promise.all([
+          expireStaleBookings(),
+          processBookingPaymentSuccess({
+            data: {
+              tran_id: payInit.json.tranId,
+              val_id: valId,
+              amount: payInit.json.amount,
+              currency: "BDT",
+            },
+          }),
+        ]);
 
-      const finalBooking = await bookingSchema.findById(bookingId).lean();
-      const nightCount = await unitNightSchema.countDocuments({ booking: bookingId });
+        const finalBooking = await bookingSchema.findById(bookingId).lean();
+        const nightCount = await unitNightSchema.countDocuments({ booking: bookingId });
 
-      if (finalBooking.status === "confirmed") {
-        assert.equal(nightCount, finalBooking.nights);
-      } else {
-        assert.equal(finalBooking.paymentStatus, "refund_due");
+        if (finalBooking.status === "confirmed") {
+          assert.equal(nightCount, finalBooking.nights);
+        } else {
+          assert.equal(finalBooking.paymentStatus, "refund_due");
+        }
       }
+    } finally {
+      globalThis.fetch = origFetch14;
     }
   });
 
@@ -1212,25 +1290,45 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
     const { _id: bookingId, code } = bRes.json.booking;
 
     await api(`/admin/bookings/${bookingId}/approve`, { method: "PATCH", cookie: adminCookie });
-    const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
-    assert.equal(payInit.status, 200);
 
-    const valId = `DEMO-VAL-PAR-${Date.now()}`;
-    const demoSig = signDemoToken({
-      tranId: payInit.json.tranId,
-      amount: payInit.json.amount,
-      valId,
-    });
-    const payload = {
-      tran_id: payInit.json.tranId,
-      val_id: valId,
-      amount: payInit.json.amount,
-      currency: "BDT",
-      demo_sig: demoSig,
-    };
-
+    const origFetch15 = globalThis.fetch;
     const emailMock = mock.method(bookingEmails, "sendBookingPaymentReceiptEmail", async () => true);
     try {
+      let valPayload15 = null;
+      globalThis.fetch = async (url, opts) => {
+        if (String(url).includes("gwprocess/v4/api.php")) {
+          return new Response(
+            JSON.stringify({ status: "SUCCESS", GatewayPageURL: "https://sandbox.sslcommerz.com/gw/par" }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (String(url).includes("validationserverAPI.php")) {
+          return new Response(JSON.stringify(valPayload15), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return origFetch15(url, opts);
+      };
+
+      const payInit = await api(`/public/bookings/${code}/pay`, { method: "POST" });
+      assert.equal(payInit.status, 200);
+
+      const valId = `VAL-PAR-${Date.now()}`;
+      valPayload15 = {
+        status: "VALID",
+        tran_id: payInit.json.tranId,
+        val_id: valId,
+        amount: payInit.json.amount,
+        currency: "BDT",
+      };
+      const payload = {
+        tran_id: payInit.json.tranId,
+        val_id: valId,
+        amount: payInit.json.amount,
+        currency: "BDT",
+      };
+
       const [successRes, ipnRes] = await Promise.all([
         api("/payments/booking/success", { method: "POST", body: payload }),
         api("/payments/booking/ipn", { method: "POST", body: payload }),
@@ -1246,6 +1344,7 @@ process.env.MAX_ACTIVE_HOLDS_PER_CONTACT = "2";
       assert.equal(confirmedEntries.length, 1);
       assert.equal(emailMock.mock.callCount(), 1);
     } finally {
+      globalThis.fetch = origFetch15;
       emailMock.mock.restore();
     }
   });

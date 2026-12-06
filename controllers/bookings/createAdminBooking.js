@@ -104,12 +104,23 @@ const createAdminBooking = asyncHandler(async (req, res) => {
   });
 
   const now = new Date();
-  const paid = Boolean(markPaid);
-  const status = paid ? "confirmed" : "approved";
-  const paymentStatus = paid ? "paid" : "unpaid";
-  const expiresAt = paid
-    ? null
-    : new Date(now.getTime() + Number(property.approvedHoldHours || 12) * 60 * 60 * 1000);
+  const isAlreadyPaid = Boolean(markPaid);
+
+  let initialStatus = "approved";
+  let initialPaymentStatus = "unpaid";
+  let expiresAt = null;
+  let confirmedAt = null;
+  let historyNote = "Manual booking created by admin";
+
+  if (isAlreadyPaid) {
+    initialStatus = "confirmed";
+    initialPaymentStatus = "paid";
+    confirmedAt = now;
+    historyNote = "Manual booking created and marked paid by admin";
+  } else {
+    const holdHours = Number(property.approvedHoldHours || 12);
+    expiresAt = new Date(now.getTime() + holdHours * 60 * 60 * 1000);
+  }
 
   const snapshots = buildBookingSnapshotFields({ unit, category });
 
@@ -132,17 +143,17 @@ const createAdminBooking = asyncHandler(async (req, res) => {
     nights: dateCheck.nights,
     rateType: pricing.rateType,
     pricing,
-    status,
-    paymentStatus,
+    status: initialStatus,
+    paymentStatus: initialPaymentStatus,
     expiresAt,
     approvedAt: now,
-    confirmedAt: paid ? now : null,
+    confirmedAt,
     adminNotes: String(adminNotes || "").trim(),
     source: "admin_manual",
     statusHistory: [
       {
-        status,
-        note: paid ? "Manual booking created and marked paid by admin" : "Manual booking created by admin",
+        status: initialStatus,
+        note: historyNote,
         actor: req.user?.email || "admin",
         at: now,
       },
@@ -181,7 +192,7 @@ const createAdminBooking = asyncHandler(async (req, res) => {
   }
 
   let paymentDoc = null;
-  if (paid) {
+  if (isAlreadyPaid) {
     paymentDoc = await bookingPaymentSchema.create({
       property: booking.property,
       booking: booking._id,
@@ -196,7 +207,7 @@ const createAdminBooking = asyncHandler(async (req, res) => {
 
   await invalidateCache("admin", "units", "public");
 
-  if (paid) {
+  if (isAlreadyPaid) {
     sendBookingPaymentReceiptEmail({
       booking,
       unit,

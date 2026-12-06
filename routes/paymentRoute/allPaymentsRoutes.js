@@ -18,7 +18,6 @@ const { sslPaymentSuccess } = require("../../controllers/payments/sslcommerz/ssl
 const { sslPaymentIpn } = require("../../controllers/payments/sslcommerz/sslPaymentIpn");
 const { sslPaymentFail } = require("../../controllers/payments/sslcommerz/sslPaymentFail");
 const { sslPaymentCancel } = require("../../controllers/payments/sslcommerz/sslPaymentCancel");
-const { renderSslSandboxCheckout } = require("../../controllers/payments/sslcommerz/renderSslSandboxCheckout");
 
 const { adminOnly } = require("../../middlewares/adminOnly");
 const { requireApproved } = require("../../middlewares/requireApproved");
@@ -30,7 +29,6 @@ const clearPaymentCache = clearCacheOnSuccess("admin", "units", "payments", "ten
 // Manual payment submission & SSLCommerz online checkout
 router.post("/submit", requireApproved, requireLongTermRental, clearPaymentCache, submitPayment);
 router.post("/ssl/init", requireApproved, requireLongTermRental, clearPaymentCache, initSslPayment);
-router.get("/ssl/sandbox-checkout", renderSslSandboxCheckout);
 router.post("/subscription/success", sslPaymentSuccess);
 router.get("/subscription/success", sslPaymentSuccess);
 router.post("/subscription/fail", sslPaymentFail);

@@ -22,7 +22,7 @@ const rejectPayment = asyncHandler(async (req, res) => {
       verifiedBy: req.user._id,
       verifiedAt: new Date(),
     },
-    { new: true },
+    { returnDocument: "after" },
   );
 
   if (!payment) {

@@ -21,7 +21,7 @@ const claimUnitAtomically = async (unitId, tenantId, assignedMonth) => {
       assignedMonth,
       status: "occupied",
     },
-    { new: true },
+    { returnDocument: "after" },
   );
 };
 

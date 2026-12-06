@@ -91,7 +91,7 @@ const assignTenant = asyncHandler(async (req, res) => {
       assignedMonth,
       status: "occupied",
     },
-    { new: true },
+    { returnDocument: "after" },
   );
 
   if (!claimed) {

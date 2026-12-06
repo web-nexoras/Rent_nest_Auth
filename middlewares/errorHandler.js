@@ -1,5 +1,8 @@
 const errorHandler = (err, req, res, next) => {
-  console.error(err);
+  const statusCode = err.statusCode || 500;
+  if (statusCode >= 500 && err.name !== "ValidationError" && err.code !== 11000 && err.name !== "CastError" && err.name !== "MulterError") {
+    console.error(err);
+  }
 
   if (err.name === "ValidationError") {
     const message = Object.values(err.errors)
@@ -31,7 +34,6 @@ const errorHandler = (err, req, res, next) => {
     return res.status(400).json({ success: false, message });
   }
 
-  const statusCode = err.statusCode || 500;
   const message =
     statusCode === 500 && process.env.NODE_ENV === "production"
       ? "Internal Server Error"

@@ -153,8 +153,10 @@ describe("mailService Brevo-first delivery and SMTP fallback", () => {
       message: "Testing timeout fallback",
     });
 
-    // Advance just under 8000ms: fetch has not aborted yet
-    await Promise.resolve();
+    // Yield microtasks until sendEmail enters fetch, just before the 8000ms timer fires
+    for (let i = 0; i < 5 && !receivedSignal; i += 1) {
+      await Promise.resolve();
+    }
     assert.ok(receivedSignal);
     assert.equal(receivedSignal.aborted, false);
     assert.equal(transportMock.mock.callCount(), 0);

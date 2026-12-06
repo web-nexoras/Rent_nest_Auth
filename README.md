@@ -6,15 +6,13 @@
 
 ## 1. Complete Project & Business Flow
 
-### A. 48-Unit Building Architecture (`A-101` to `L-1204`)
-The building is structured across **12 Floors (`Floor A` through `Floor L`)** with **4 tiered units per floor (`48 units total`)**. When the server starts on an empty database (or when the Admin clicks **"Initialize Building Units"** via `POST /api/v1/unit/seed-building`), all 48 units are automatically created with realistic sizes and fixed monthly rents:
+### A. Owner-Configured Property, Categories & Units (`setup:property`)
+The server does **not** seed demo records on boot. Property details, apartment categories, and individual units are supplied explicitly by the property owner via the admin API or CLI:
 
-| Unit Slot | Unit Category | Size (`Sqft`) | Bedrooms | Fixed Base Rent (`BDT`) | Floor Premium |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`-01`** *(e.g. `A-101`, `B-201`)* | **Corner Family Suite** | `1,650 sqft` | 3 Bed | `৳28,000 / mo` | `+৳500` (Floors E–H), `+৳1,000` (Floors I–L) |
-| **`-02`** *(e.g. `A-102`, `B-202`)* | **Standard Family Residence** | `1,350 sqft` | 3 Bed | `৳22,000 / mo` | `+৳500` (Floors E–H), `+৳1,000` (Floors I–L) |
-| **`-03`** *(e.g. `A-103`, `B-203`)* | **Executive Couple Suite** | `1,050 sqft` | 2 Bed | `৳16,500 / mo` | `+৳500` (Floors E–H), `+৳1,000` (Floors I–L) |
-| **`-04`** *(e.g. `A-104`, `B-204`)* | **Compact Urban Studio** | `800 sqft` | 2 Bed | `৳12,500 / mo` | `+৳500` (Floors E–H), `+৳1,000` (Floors I–L) |
+- **Template:** `scripts/setup.template.json`
+- **Dry run:** `npm run setup:property -- ./your-property.json`
+- **Apply changes:** `npm run setup:property -- ./your-property.json --apply` (pass `--force` to update units that already have a tenant or booking)
+- **Audit leftover test records (read-only):** `node scripts/listFakeData.js [optional-setup.json]`
 
 ---
 
@@ -127,15 +125,15 @@ Rent_nest_Auth/
 │   ├── auth/
 │   │   ├── authUtils.js            # Strict Email/Phone Regex, OTP, JWT & hash helpers
 │   │   └── cookies.js              # HTTP-only cookie options
-│   ├── units/
-│   │   └── unitGenerator.js        # 48-Unit Building Blueprint (Floors A–L)
+│   ├── property/
+│   │   └── propertyService.js      # Property lookup, contact cache & module toggles
 │   ├── sslcommerz/
 │   │   └── sslCommerzService.js    # SSLCommerz Session Init & Validation API helper
 │   ├── reminders/
 │   │   └── rentReminderService.js  # Automated & manual rent reminder service
 │   ├── email/
-│   │   ├── emailTemp.js            # HTML email templates
-│   │   └── mailService.js          # Nodemailer transport
+│   │   ├── emailTemp.js            # HTML/text email templates (reads property contact)
+│   │   └── mailService.js          # Multi-provider email delivery (Resend/Brevo/SMTP)
 │   ├── cloudinary/
 │   │   └── cloudinaryUtils.js      # Cloudinary upload/delete helpers
 │   ├── month.js                    # YYYY-MM utilities
@@ -147,7 +145,7 @@ Rent_nest_Auth/
 │   ├── auth/                       # SignUp, VerifyOTP, SignIn (Email/Phone), Forgot/Reset, Profile
 │   ├── dashboard/                  # Admin (`dashboardStats.js`) & Tenant (`dashboardSummary.js`)
 │   ├── tenants/                    # Admin Tenant CRUD (`createTenantByAdmin`, `updateTenantByAdmin`, etc.)
-│   ├── units/                      # Unit CRUD, `seedBuildingUnits`, `getUnitStatusMatrix`, `assignTenant`
+│   ├── units/                      # Unit CRUD, `getUnitStatusMatrix`, `assignTenant`
 │   ├── payments/                   # Fixed-rent `submitPayment`, `sslcommerz/`, `sendRentReminder`, Reports
 │   ├── maintenance/                # Admin & Tenant Maintenance controllers
 │   └── notice/                     # Building Notices & Comments controllers
@@ -191,7 +189,6 @@ Start the backend server and open Swagger UI in your browser to inspect schemas 
 | **Tenants** | `POST /admin/tenants/create` | `controllers/tenants/createTenantByAdmin.js` | `AdminTenantsPage.jsx` / `AdminUnitsPage.jsx` |
 | **Tenants** | `PATCH /admin/tenants/:id` | `controllers/tenants/updateTenantByAdmin.js` | `AdminTenantsPage.jsx` *(Full Edit & Flat Move)* |
 | **Tenants** | `PATCH /admin/tenants/:id/approval` | `controllers/tenants/updateApprovalStatus.js` | `AdminTenantsPage.jsx` |
-| **Units** | `POST /unit/seed-building` | `controllers/units/seedBuildingUnits.js` | `AdminUnitsPage.jsx` *(48-Unit Generator)* |
 | **Units** | `GET /unit/status-matrix` | `controllers/units/getUnitStatusMatrix.js` | `AdminDashboardPage.jsx` / `AdminUnitsPage.jsx` |
 | **Units** | `GET /unit/all-unit` | `controllers/units/getAllUnits.js` | `AdminUnitsPage.jsx` |
 | **Units** | `GET /unit/my-unit` | `controllers/units/getMyUnit.js` | `TenantUnitPage.jsx` |

@@ -131,7 +131,7 @@ const createTenantByAdmin = asyncHandler(async (req, res) => {
         assignedMonth: getCurrentMonth(),
         status: "occupied",
       },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!unit) {

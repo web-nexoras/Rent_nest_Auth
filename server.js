@@ -9,7 +9,6 @@ const { errorHandler } = require("./middlewares/errorHandler");
 const {
   sendMonthlyRentReminders,
 } = require("./helpers/reminders/rentReminderService");
-const { seedDemoData } = require("./helpers/units/seedService");
 const { expireStaleBookings } = require("./helpers/booking/expireBookings");
 const { startCheckOutReminderCron } = require("./cron/checkOutReminderCron");
 const { startTenantLeaseExpiryCron } = require("./cron/tenantLeaseExpiryCron");
@@ -102,39 +101,8 @@ app.use(router);
 app.use(errorHandler);
 
 const startServer = async () => {
-  const isDemo = String(process.env.DEMO_MODE).toLowerCase() === "true";
-  if (process.env.NODE_ENV === "production" && isDemo) {
-    throw new Error(
-      "[STARTUP REFUSED] DEMO_MODE=true is not allowed in NODE_ENV=production. " +
-        "Set DEMO_MODE=false (and AUTO_SEED=false) before starting production.",
-    );
-  }
-
-  if (isDemo) {
-    console.warn(
-      "\n⚠️  [SECURITY WARNING] DEMO_MODE=true is enabled! Demo sandbox payments and demo seeding are active. Never enable DEMO_MODE=true in real production.\n",
-    );
-  }
-
   const connected = await dbConfig();
   if (connected) {
-    const shouldAutoSeed =
-      String(process.env.AUTO_SEED).toLowerCase() === "true" ||
-      String(process.env.DEMO_MODE).toLowerCase() === "true";
-
-    if (shouldAutoSeed) {
-      try {
-        const seeded = await seedDemoData();
-        if (seeded.createdCount > 0 || seeded.updatedCount > 0) {
-          console.log(
-            `Seeded property "${seeded.property.name}", ${seeded.categories.length} categories, ${seeded.totalUnits} units (created: ${seeded.createdCount}, upgraded: ${seeded.updatedCount})`,
-          );
-        }
-      } catch (err) {
-        console.error("Building unit auto-seed check failed:", err.message);
-      }
-    }
-
     // 1-minute backup timer to release expired booking holds
     setInterval(() => {
       expireStaleBookings().catch((error) =>
