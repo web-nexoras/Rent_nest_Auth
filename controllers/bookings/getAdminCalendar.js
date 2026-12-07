@@ -69,11 +69,24 @@ const getAdminCalendar = asyncHandler(async (req, res) => {
     .populate("booking", "code status guest checkIn checkOut")
     .lean();
 
+  const INACTIVE_STATUSES = new Set(["cancelled", "rejected", "expired", "completed"]);
+  const staleNightIds = [];
   const nightsByUnit = new Map();
   for (const n of nightDocs) {
+    if (n.kind === "booking") {
+      const st = n.booking?.status;
+      if (!n.booking || INACTIVE_STATUSES.has(st)) {
+        staleNightIds.push(n._id);
+        continue;
+      }
+    }
     const key = String(n.unit);
     if (!nightsByUnit.has(key)) nightsByUnit.set(key, new Map());
     nightsByUnit.get(key).set(n.date, n);
+  }
+
+  if (staleNightIds.length > 0) {
+    unitNightSchema.deleteMany({ _id: { $in: staleNightIds } }).catch(() => {});
   }
 
   const now = new Date();

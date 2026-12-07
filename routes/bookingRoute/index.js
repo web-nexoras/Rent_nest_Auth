@@ -10,6 +10,7 @@ const { getAdminBookingPayments } = require("../../controllers/bookings/getAdmin
 const { approveBooking } = require("../../controllers/bookings/approveBooking");
 const { rejectBooking } = require("../../controllers/bookings/rejectBooking");
 const { adminCancelBooking } = require("../../controllers/bookings/adminCancelBooking");
+const { deleteAdminBooking } = require("../../controllers/bookings/deleteAdminBooking");
 const { checkInBooking } = require("../../controllers/bookings/checkInBooking");
 const { checkOutBooking } = require("../../controllers/bookings/checkOutBooking");
 const { markBookingPaid } = require("../../controllers/bookings/markBookingPaid");
@@ -38,6 +39,7 @@ router.get("/bookings/attention", ...requireAdmin, getAttentionBookings);
 router.get("/admin/booking-payments", ...requireAdmin, getAdminBookingPayments);
 router.post("/admin/bookings", ...requireAdmin, createAdminBooking);
 router.get("/admin/bookings/:id", ...requireAdmin, getAdminBookingById);
+router.delete("/admin/bookings/:id", ...requireAdmin, deleteAdminBooking);
 router.get("/admin/bookings/:id/invoice", ...requireAdmin, getAdminBookingInvoice);
 router.patch("/admin/bookings/:id/approve", ...requireAdmin, approveBooking);
 router.patch("/admin/bookings/:id/reject", ...requireAdmin, rejectBooking);

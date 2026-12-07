@@ -1,4 +1,5 @@
 const bookingSchema = require("../../models/bookingSchema");
+const unitNightSchema = require("../../models/unitNightSchema");
 const { asyncHandler } = require("../../middlewares/asyncHandler");
 const { findBookingByIdOrCode, cancelPendingBookingExtensions } = require("../../helpers/booking/bookingUtils");
 const { invalidateCache } = require("../../middlewares/redisCache");
@@ -39,6 +40,7 @@ const checkOutBooking = asyncHandler(async (req, res) => {
     actor: req.user?.email || "admin",
     note: "Booking checked out and completed",
   });
+  await unitNightSchema.deleteMany({ booking: booking._id, kind: "booking" });
   await invalidateCache("admin", "units", "public");
 
   return res.status(200).json({

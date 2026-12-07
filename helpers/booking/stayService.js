@@ -128,8 +128,8 @@ const getAccountStaySummary = async ({ userId, email, now = new Date() }) => {
     getOrInitProperty(),
     bookingSchema
       .find(buildUserBookingsFilter({ userId, email }))
-      .populate("unit", "unitNumber floor floorLevel view images")
-      .populate("category", "name slug images bedrooms bathrooms maxGuests")
+      .populate("unit", "unitNumber floor floorLevel view images bedrooms sizeSqft description")
+      .populate("category", "name slug images bedrooms bathrooms maxGuests amenities")
       .sort({ createdAt: -1 })
       .lean(),
   ]);
