@@ -15,6 +15,7 @@ const { getPublicBookingInvoice } = require("../../controllers/bookings/getPubli
 const { quoteBookingExtension } = require("../../controllers/bookings/quoteBookingExtension");
 const { requestBookingExtension } = require("../../controllers/bookings/requestBookingExtension");
 const { initBookingSslPayment } = require("../../controllers/payments/sslcommerz/initBookingSslPayment");
+const { completeCustomBookingPayment } = require("../../controllers/payments/completeCustomBookingPayment");
 const { initBookingExtensionSslPayment } = require("../../controllers/payments/sslcommerz/initBookingExtensionSslPayment");
 const { submitContactMessage } = require("../../controllers/contact/submitContactMessage");
 const { getMyBookings } = require("../../controllers/bookings/getMyBookings");
@@ -43,6 +44,7 @@ router.post("/public/bookings/lookup", guestLookupLimiter, lookupPublicBooking);
 router.get("/public/bookings/:code/status", guestLookupLimiter, getPublicBookingStatus);
 router.post("/public/bookings/:code/cancel", guestLookupLimiter, cancelPublicBooking);
 router.post("/public/bookings/:code/pay", guestLookupLimiter, initBookingSslPayment);
+router.post("/public/bookings/:code/pay-direct", guestLookupLimiter, completeCustomBookingPayment);
 router.post("/public/bookings/:code/extend/quote", guestLookupLimiter, quoteBookingExtension);
 router.post("/public/bookings/:code/extend", guestLookupLimiter, requestBookingExtension);
 router.post(
