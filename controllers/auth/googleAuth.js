@@ -14,6 +14,14 @@ const OAUTH_STATE_COOKIE = "g_oauth_state";
 const isProd = process.env.NODE_ENV === "production";
 
 const getClientBaseUrl = () => {
+  const callbackRaw = (process.env.GOOGLE_CALLBACK_URL || "").trim();
+  if (callbackRaw) {
+    try {
+      return new URL(callbackRaw).origin;
+    } catch {
+      // fall back to CLIENT_URL
+    }
+  }
   const first = (process.env.CLIENT_URL || "http://localhost:3000")
     .split(",")[0]
     .trim()
