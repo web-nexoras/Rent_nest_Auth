@@ -12,6 +12,10 @@ const { logOut } = require("../../controllers/auth/logOut");
 const { refreshToken } = require("../../controllers/auth/refreshToken");
 const { getProfile } = require("../../controllers/auth/getProfile");
 const { updateProfile } = require("../../controllers/auth/updateProfile");
+const {
+  googleAuthStart,
+  googleAuthCallback,
+} = require("../../controllers/auth/googleAuth");
 const { authMiddleware } = require("../../middlewares/authMiddleware");
 const { checkActive } = require("../../middlewares/checkActive");
 const { clearCacheOnSuccess } = require("../../middlewares/redisCache");
@@ -27,6 +31,8 @@ router.post("/signup", authLimiter, clearAuthCache, signup);
 router.post("/verify-otp", authLimiter, clearAuthCache, verifyOtp);
 router.post("/resend-otp", authLimiter, resendOtp);
 router.post("/signin", authLimiter, signin);
+router.get("/google", googleAuthStart);
+router.get("/google/callback", clearAuthCache, googleAuthCallback);
 router.post("/forget-password", authLimiter, forgotPassword);
 router.patch("/reset-password/:token", authLimiter, resetPassword);
 router.post("/refresh-token", refreshToken);

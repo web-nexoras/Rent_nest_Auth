@@ -7,8 +7,8 @@ const authSchema = new mongoose.Schema(
       type: String,
       required: [true, "Name is required"],
       trim: true,
-      minlength: [3, "Name must be at least 3 characters"],
-      maxlength: [25, "Name must not exceed 25 characters"],
+      minlength: [2, "Name must be at least 2 characters"],
+      maxlength: [80, "Name must not exceed 80 characters"],
     },
     email: {
       type: String,
@@ -17,14 +17,35 @@ const authSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    authProvider: {
+      type: String,
+      enum: ["local", "google"],
+      default: "local",
+    },
+    googleId: {
+      type: String,
+      default: null,
+      index: true,
+    },
     phone: {
       type: String,
-      required: [true, "Phone number is required"],
+      required: [
+        function () {
+          return this.authProvider !== "google";
+        },
+        "Phone number is required",
+      ],
+      default: "",
       trim: true,
     },
     password: {
       type: String,
-      required: [true, "Password is required"],
+      required: [
+        function () {
+          return this.authProvider !== "google";
+        },
+        "Password is required",
+      ],
       minlength: [6, "Password must be at least 6 characters"],
       select: false,
     },
@@ -83,12 +104,13 @@ authSchema.pre("save", function () {
 
 // Hash password when modified
 authSchema.pre("save", async function () {
-  if (!this.isModified("password")) return;
+  if (!this.password || !this.isModified("password")) return;
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
 });
 
 authSchema.methods.matchPassword = async function (enteredPassword) {
+  if (!this.password || !enteredPassword) return false;
   return bcrypt.compare(enteredPassword, this.password);
 };
 
