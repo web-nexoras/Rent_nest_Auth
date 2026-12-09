@@ -3,7 +3,6 @@
 **Rent Nest** is a domain-driven REST API built with **Node.js, Express 5, MongoDB (Mongoose), Redis (`ioredis`), and SSLCommerz**. It powers the public suite booking storefront, guest stay portal (`/account`), and property administration dashboard (`/admin`).
 
 ---
-
 ## 1. Core Flows & Capabilities
 
 ### A. Owner-Configured Property, Categories & Units (`setup:property`)
@@ -38,7 +37,6 @@ The server does **not** seed demo records on boot. Property details, suite categ
 - **Redis Caching Layer (`configs/redisConfig.js` & `middlewares/redisCache.js`):** Transparently falls back to an in-memory TTL store if Redis is unavailable locally.
 
 ---
-
 ## 2. Domain-Driven Folder Structure
 
 ```text
@@ -78,7 +76,6 @@ Rent_nest_Auth/
 ```
 
 ---
-
 ## 3. Interactive Swagger API Documentation
 
 - **Swagger UI:** `/api-docs` (or `/api/v1/docs`)
